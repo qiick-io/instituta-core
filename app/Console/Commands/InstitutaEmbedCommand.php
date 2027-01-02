@@ -33,14 +33,8 @@ final class InstitutaEmbedCommand extends Command
         $sectionId = is_string($sectionId) && $sectionId !== '' ? $sectionId : null;
 
         $sections = $this->option('force') && $sectionId === null
-            ? ItemSection::query()->orderBy('id')->get()
+            ? ItemSection::query()->lazyById(BrainEmbeddingService::SECTION_BATCH_SIZE)
             : $embeddings->sectionsNeedingEmbed($sectionId);
-
-        if ($sections->isEmpty()) {
-            $this->info('No sections need embedding.');
-
-            return self::SUCCESS;
-        }
 
         $queued = (bool) $this->option('queue');
         $done = 0;
@@ -53,6 +47,12 @@ final class InstitutaEmbedCommand extends Command
             }
 
             $done++;
+        }
+
+        if ($done === 0) {
+            $this->info('No sections need embedding.');
+
+            return self::SUCCESS;
         }
 
         $this->info(($queued ? 'Queued' : 'Embedded')." {$done} section(s).");

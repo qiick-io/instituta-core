@@ -674,3 +674,17 @@ it('never locks a source of another organisation', function (): void {
     expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $foreign->id, 'sync_interval_minutes' => 30])))->toContain('No source with this source_id')
         ->and($foreignReads)->toBe([]);
 });
+
+it('returns the next source page without mixing it with connection paging', function (): void {
+    $sources = Source::factory()->github()->shared()->count(27)->create(['organisation_id' => $this->organisation->id]);
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesRead->value]);
+    $first = sourceTool($plain, 'instituta_sources')->json('result.structuredContent');
+    $second = sourceTool($plain, 'instituta_sources', ['cursor' => $first['next_cursor']])->json('result.structuredContent');
+
+    expect($first['sources'])->toHaveCount(McpSourceManagementService::LIST_LIMIT)
+        ->and($second['next_cursor'])->toBeNull()
+        ->and($second['connections'])->toBe($first['connections'])
+        ->and(array_column([...$first['sources'], ...$second['sources']], 'id'))->toEqualCanonicalizing([
+            $this->source->id, ...$sources->modelKeys(),
+        ]);
+});

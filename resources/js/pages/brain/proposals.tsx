@@ -416,6 +416,14 @@ function ReviewList({
                     <LeftOutEntries entries={leftOut} hasList={false} />
                 </div>
                 <ReadyLessons lessons={readyLessons} />
+                {lessonQueue && lessonQueue.available < lessonQueue.total ? (
+                    <p className="mb-3 text-sm text-muted-foreground">
+                        {t('common.showingCount', {
+                            shown: lessonQueue.available,
+                            total: lessonQueue.total,
+                        })}
+                    </p>
+                ) : null}
                 {selectionError ? (
                     <Alert variant="warning" className="mb-3">
                         <AlertDescription>{selectionError}</AlertDescription>

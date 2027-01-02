@@ -25,8 +25,11 @@ final class TablesController extends Controller
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
 
+        $page = $perimeter === null ? null : $this->tables->list($perimeter);
+
         return Inertia::render('brain/tables/index', [
-            'tables' => $perimeter === null ? [] : $this->tables->list($perimeter),
+            'tables' => $page?->items() ?? [],
+            'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
         ]);
     }

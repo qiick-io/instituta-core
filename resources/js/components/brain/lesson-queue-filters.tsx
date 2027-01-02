@@ -4,6 +4,8 @@ import type { ReviewKind } from '@/hooks/use-review-views';
 import type { FilterDefinition } from '@/lib/filter-bar';
 
 export type LessonQueue = {
+    available: number;
+    total: number;
     filters: {
         product_id: string | null;
         activity_type: string | null;

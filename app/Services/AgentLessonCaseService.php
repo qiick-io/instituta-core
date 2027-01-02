@@ -317,6 +317,19 @@ final readonly class AgentLessonCaseService
             ->groupBy('lesson_id')->map(static fn (Collection $rows): Collection => $rows->unique('task_item_id')->sortByDesc('recorded_on')->values());
     }
 
+    /** An occurrence takes precedence over a repeat outcome recorded against the same task. */
+    public function thirdCaseOn(AgentLesson $lesson): ?string
+    {
+        $occurrences = DB::table('agent_lesson_occurrences')->where('lesson_id', $lesson->id);
+        $reported = DB::table('agent_lesson_outcomes')->where('lesson_id', $lesson->id)
+            ->where('outcome', AgentLessonOutcomeEnum::Repeated->value)
+            ->whereNotIn('task_item_id', (clone $occurrences)->select('task_item_id'))->select('recorded_on');
+        $cases = $occurrences->select('recorded_on')->unionAll($reported);
+
+        return DB::query()->fromSub($cases, 'cases')->selectRaw('coalesce(recorded_on, ?) as case_on', [$lesson->approved_at?->toDateString()])
+            ->orderBy('case_on')->offset(AgentLessonEndingService::MIN_CASES - 1)->limit(1)->value('case_on');
+    }
+
     /**
      * Unlink an erased person from the cases their keys reported. A key nobody else matches is
      * cleared too: it could be theirs under an application key that was retired since.

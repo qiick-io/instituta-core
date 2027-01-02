@@ -9,9 +9,11 @@ use App\Models\ApiKey;
 use App\Models\ErasureRequest;
 use App\Models\Principal;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Qiick\Audit\Anonymisation\ActivityAnonymiser;
 use Qiick\Audit\Audit;
 use Qiick\Audit\Data\ErasureSubjectData;
@@ -28,22 +30,33 @@ use stdClass;
  */
 final class PendingErasureMaskService
 {
-    /**
-     * The open erasures. Read them before the entries: one that completes in between is still masked.
-     * A request whose snapshot no key opens can be about any deleted account, so it covers them all.
-     *
-     * @return list<PendingErasure>
-     */
-    public function pending(): array
-    {
-        $pending = [];
-        foreach (ErasureRequest::query()->useWritePdo()->whereNull('completed_at')->get() as $request) {
-            $subject = $request->readableSubject();
-            [$person, $publicIds] = $subject === null ? $this->anyDeletedAccount() : $this->person($subject);
-            $pending[] = ['request' => $request, 'person' => $person, 'publicIds' => $publicIds];
-        }
+    public const int ACTIVITY_BATCH_SIZE = 200;
 
-        return $pending;
+    private const int REQUEST_BATCH = 50;
+
+    private const array PUBLIC_COLUMNS = [
+        'subject_morph_uuid', 'causer_morph_uuid', 'actor_principal_public_id',
+        'owner_principal_public_id', 'api_key_id', 'api_key_created_by',
+    ];
+
+    /**
+     * Match pending requests against one bounded page of activity. Historical records can carry
+     * the user or key UUID in a raw morph column or in their top-level ownership properties.
+     *
+     * @param  list<stdClass>  $entries
+     * @return iterable<PendingErasure>
+     */
+    private function pending(array $entries): iterable
+    {
+        $fallback = null;
+        $requests = ErasureRequest::query()->useWritePdo()->whereNull('completed_at')->lazyById(self::REQUEST_BATCH);
+        foreach ($requests as $request) {
+            $subject = $request->readableSubject();
+            [$person, $publicIds] = $subject === null
+                ? ($fallback ??= $this->deletedCandidates($entries))
+                : $this->person($subject);
+            yield ['request' => $request, 'person' => $person, 'publicIds' => $publicIds];
+        }
     }
 
     /**
@@ -62,17 +75,44 @@ final class PendingErasureMaskService
     }
 
     /**
-     * Everyone an unreadable request can be about: deleted accounts, and principals without access
-     * with their keys. That includes people and agents who only lost access, whose entries then show
-     * as erased too. It ends when the key is back.
+     * An unreadable request may concern any deleted account or inactive principal and its keys.
+     * Probe only identifiers that could own the entries in the current page.
      *
+     * @param  list<stdClass>  $entries
      * @return array{ErasureSubjectData, list<string>}
      */
-    private function anyDeletedAccount(): array
+    private function deletedCandidates(array $entries): array
     {
-        $users = User::onlyTrashed()->useWritePdo()->pluck('public_id', 'id');
-        $principals = Principal::query()->useWritePdo()->whereNotNull('deactivated_at')->pluck('id');
-        $keys = ApiKey::query()->useWritePdo()->whereIn('owner_principal_id', Principal::query()->whereNotNull('deactivated_at')->select('id'))->pluck('id');
+        $accountCandidates = [];
+        $publicCandidates = [];
+        foreach ($entries as $entry) {
+            foreach ([$entry->subject_id, $entry->causer_id] as $reference) {
+                if (is_scalar($reference) && filter_var($reference, FILTER_VALIDATE_INT) !== false) {
+                    $accountCandidates[] = (int) $reference;
+                }
+
+                if (is_string($reference) && Str::isUuid($reference)) {
+                    $publicCandidates[] = strtolower($reference);
+                }
+            }
+
+            $properties = json_decode(str_ireplace('\u0000', '\uFFFD', (string) ($entry->properties ?? '')), true);
+            foreach (self::PUBLIC_COLUMNS as $column) {
+                foreach ([$entry->{$column} ?? null, $properties[$column] ?? null] as $id) {
+                    if (is_string($id) && Str::isUuid($id)) {
+                        $publicCandidates[] = strtolower($id);
+                    }
+                }
+            }
+        }
+
+        $publicCandidates = array_values(array_unique($publicCandidates));
+        $users = User::onlyTrashed()->useWritePdo()->where(fn ($query) => $query
+            ->whereIn('id', array_values(array_unique($accountCandidates)))->orWhereIn('public_id', $publicCandidates))
+            ->pluck('public_id', 'id');
+        $inactive = Principal::query()->useWritePdo()->whereNotNull('deactivated_at')->select('id');
+        $principals = (clone $inactive)->whereKey($publicCandidates)->pluck('id');
+        $keys = ApiKey::query()->useWritePdo()->whereKey($publicCandidates)->whereIn('owner_principal_id', $inactive)->pluck('id');
         $publicIds = array_values(array_map(strval(...), [...$users->values(), ...$principals, ...$keys]));
 
         return [new ErasureSubjectData($this->references(['0', ...array_values(array_map(strval(...), $users->keys()->all()))]), $this->tombstone()), $publicIds];
@@ -101,52 +141,97 @@ final class PendingErasureMaskService
 
     /**
      * @param  Collection<array-key, Activity>  $activities
-     * @param  list<PendingErasure>  $pending  From before the entries were read. Deletions since then are added.
+     * @param  CarbonInterface|null  $startedAt  When the caller began reading the page.
      */
-    public function mask(Collection $activities, array $pending): void
+    public function mask(Collection $activities, ?CarbonInterface $startedAt = null): void
     {
-        $pending = [...$pending, ...$this->pending()];
+        if ($activities->isEmpty()) {
+            return;
+        }
+
+        $entries = $activities->mapWithKeys(static fn (Activity $activity): array => [$activity->id => (object) $activity->getAttributes()])->all();
+        [$masked, $excluded, $refreshed] = $this->matches($entries, $startedAt ?? now());
         foreach ($activities as $activity) {
-            if ($this->isPending((object) $activity->getAttributes(), $pending)) {
+            if (isset($refreshed[$activity->id])) {
+                $fresh = $refreshed[$activity->id];
+                if ($fresh->anonymised_at !== ($entries[$activity->id]->anonymised_at ?? null)) {
+                    $activity->setRelation('causer', null);
+                    $activity->setRelation('subject', null);
+                }
+
+                $activity->setRawAttributes([...$activity->getAttributes(), ...(array) $fresh], true);
+            }
+
+            if (isset($masked[$activity->id])) {
                 $activity->forceFill(['description' => $this->tombstone(), 'properties' => [], 'attribute_changes' => []])->syncOriginal();
                 // The key of an agent erased by an earlier release can still have the name the person gave it.
                 $activity->setRelation('subject', null);
+            }
+
+            if (isset($excluded[$activity->id])) {
+                $activity->setAttribute('erasure_search_excluded', true);
             }
         }
     }
 
     /**
-     * Whether an entry belongs to one of these people and still holds their data.
+     * A request that finishes after the page read clears its encrypted snapshot. Re-read only
+     * that page's entries from the primary when this happens so a stale description cannot leave.
      *
-     * @param  stdClass  $entry  A row with every column of the activity log.
-     * @param  list<PendingErasure>  $pending
+     * @param  array<array-key, stdClass>  $entries
+     * @return array{array<array-key, true>, array<array-key, true>, array<array-key, stdClass>}
      */
-    public function isPending(stdClass $entry, array $pending): bool
+    public function matches(array $entries, CarbonInterface $startedAt): array
     {
-        return array_any($pending, static fn (array $erasure): bool => ActivityAnonymiser::concernsPerson($entry, $erasure['person'], $erasure['publicIds']) && ! self::isScrubbed($entry, $erasure['request']));
+        $masked = $excluded = [];
+        if ($entries === []) {
+            return [$masked, $excluded, []];
+        }
+
+        foreach ($this->pending(array_values($entries)) as ['request' => $request, 'person' => $person, 'publicIds' => $publicIds]) {
+            foreach ($entries as $id => $entry) {
+                if (! isset($masked[$id]) && ActivityAnonymiser::concernsPerson($entry, $person, $publicIds) && ! self::isScrubbed($entry, $request)) {
+                    $masked[$id] = true;
+                }
+
+                if (! isset($excluded[$id]) && self::belongsToSearchSubject($entry, $person, $publicIds)) {
+                    $excluded[$id] = true;
+                }
+            }
+        }
+
+        $refreshed = [];
+        if (ErasureRequest::query()->useWritePdo()->where('completed_at', '>=', $startedAt->copy()->startOfSecond())->exists()) {
+            $refreshed = DB::table('activity_log')->useWritePdo()->whereIn('id', array_keys($entries))->get()->keyBy('id')->all();
+            $masked += array_fill_keys(array_keys(array_diff_key($entries, $refreshed)), true);
+            foreach ($refreshed as $id => $entry) {
+                if ($entry->description !== $entries[$id]->description) {
+                    $excluded[$id] = true;
+                }
+            }
+        }
+
+        return [$masked, $excluded + $masked, $refreshed];
     }
 
-    /**
-     * Leaves the entries of these people out of a text search, which would tell that they match.
-     *
-     * @param  Builder<Activity>  $query
-     * @param  list<PendingErasure>  $pending
-     */
-    public function excludeFromTextSearch(Builder $query, array $pending): void
+    /** @param list<string> $publicIds */
+    private static function belongsToSearchSubject(stdClass $entry, ErasureSubjectData $person, array $publicIds): bool
     {
-        foreach ($pending as ['person' => $person, 'publicIds' => $publicIds]) {
-            $query->whereNot(static function (Builder $owned) use ($person, $publicIds): void {
-                $types = array_values(array_unique(array_column($person->refs, 'type')));
-                $userIds = array_values(array_unique(array_column($person->refs, 'id')));
-                foreach (['causer', 'subject'] as $role) {
-                    $owned->orWhere(static fn (Builder $morph) => $morph->whereNotNull($role.'_id')->whereNotNull($role.'_type')
-                        ->whereIn($role.'_type', $types)->whereIn($role.'_id', $userIds));
-                }
-                foreach (['subject_morph_uuid', 'causer_morph_uuid', 'actor_principal_public_id', 'owner_principal_public_id', 'api_key_id', 'api_key_created_by'] as $column) {
-                    $owned->orWhere(static fn (Builder $identity) => $identity->whereNotNull($column)->whereIn($column, $publicIds));
-                }
-            });
+        foreach ($person->refs as $ref) {
+            if (($entry->causer_type === $ref->type && (string) $entry->causer_id === $ref->id)
+                || ($entry->subject_type === $ref->type && (string) $entry->subject_id === $ref->id)) {
+                return true;
+            }
         }
+
+        foreach (self::PUBLIC_COLUMNS as $column) {
+            $value = $entry->{$column} ?? null;
+            if (is_string($value) && in_array(strtolower($value), $publicIds, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

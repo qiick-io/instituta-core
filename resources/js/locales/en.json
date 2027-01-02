@@ -129,6 +129,7 @@
         "noResults": "No results.",
         "offline": "Offline",
         "online": "Online",
+        "showingCount": "Showing {{shown}} of {{total}}",
         "pageRange": "{{from}}–{{to}} of {{total}}",
         "perPageOption_one": "{{count}} / page",
         "perPageOption_other": "{{count}} / page",

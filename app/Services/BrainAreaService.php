@@ -25,7 +25,14 @@ final readonly class BrainAreaService
     {
         $organisationId = $this->scopeColumns->columnsFor($perimeter)[0];
 
-        return $organisationId === null || $areas === [] ? [] : array_intersect_key($this->all($organisationId), array_flip($areas));
+        if ($organisationId === null || $areas === []) {
+            return [];
+        }
+
+        return array_intersect_key(
+            BrainArea::query()->where('organisation_id', $organisationId)->whereIn('key', $areas)->orderBy('key')->pluck('name', 'key')->all(),
+            array_flip($areas),
+        );
     }
 
     /**

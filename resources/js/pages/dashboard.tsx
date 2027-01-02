@@ -57,6 +57,7 @@ export default function Dashboard(props: DashboardProps) {
                         sync={props.firstSync}
                         contentProps={[
                             'sources',
+                            'sourcesTotal',
                             'contentStats',
                             'areaCounts',
                             'health',
@@ -70,6 +71,7 @@ export default function Dashboard(props: DashboardProps) {
                             'areaCounts',
                             'manageableAreas',
                             'sources',
+                            'sourcesTotal',
                             'proposals',
                             'apiKeys',
                             'latestActivity',
@@ -83,6 +85,7 @@ export default function Dashboard(props: DashboardProps) {
                             areaCounts={props.areaCounts!}
                             manageableAreas={props.manageableAreas ?? null}
                             sources={props.sources!}
+                            sourcesTotal={props.sourcesTotal!}
                             proposals={props.proposals!}
                             apiKeys={props.apiKeys ?? null}
                             latestActivity={props.latestActivity ?? null}

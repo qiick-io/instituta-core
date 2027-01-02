@@ -673,3 +673,24 @@ it('reactivates a former member under the credential lock order: the mutex first
         ->and($principalLock['bindings'] ?? null)->toBe([$principalId])
         ->and(Principal::query()->whereKey($principalId)->value('deactivated_at'))->toBeNull();
 });
+
+it('searches and continues invitation product choices within the organisation', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $company = Company::factory()->create(['organisation_id' => $organisationId]);
+    $products = Product::factory()->for($company)->count(27)->create(['name' => 'Invitation match']);
+    Product::factory()->for($company)->create(['name' => 'Other choice']);
+    $literal = Product::factory()->for($company)->create(['name' => 'Match 100%_']);
+    Product::factory()->for($company)->create(['name' => 'Match 100 percent']);
+    Product::factory()->create(['name' => 'Invitation match']);
+    $url = route('invitations.index', ['options' => 'product', 'search' => 'Invitation match']);
+
+    $first = $this->actingAs($admin)->getJson($url)->assertOk()->assertJsonCount(25, 'data');
+    $second = $this->getJson($first->json('next_page_url'))->assertOk()->assertJsonCount(2, 'data');
+
+    expect(array_column([...$first->json('data'), ...$second->json('data')], 'id'))->toEqualCanonicalizing($products->modelKeys())
+        ->and($second->json('next_cursor'))->toBeNull();
+
+    $this->getJson(route('invitations.index', ['options' => 'product', 'search' => '%_']))
+        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $literal->id);
+});

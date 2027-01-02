@@ -10,7 +10,6 @@ use App\Models\Activity;
 use App\Models\User;
 use App\Models\WebPushSubscription;
 use App\Notifications\PhoneNotificationsChangedNotification;
-use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\WebPush\VapidKeyService;
@@ -28,6 +27,7 @@ use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Passkey;
 use PragmaRX\Google2FA\Google2FA;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../../Support/web-push-helpers.php';
 
@@ -221,7 +221,7 @@ it('keeps the phones when a first passkey or authenticator is added', function (
 it('exports the name and dates of a phone and nothing that lets someone send to it', function (): void {
     registeredPhone($this->user);
 
-    $rows = app(PersonalDataExportService::class)->export($this->user, 'cli')['packages']['instituta']['web_push_subscriptions']['rows'];
+    $rows = PersonalDataExportFixture::document($this->user, 'cli')['packages']['instituta']['web_push_subscriptions']['rows'];
 
     expect($rows)->toHaveCount(1)->and(array_keys($rows[0]))->toBe(['label', 'created_at', 'last_success_at']);
 });

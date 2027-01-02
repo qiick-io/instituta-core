@@ -21,7 +21,9 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Laravel\Ai\Embeddings;
 
 function embeddingsSeed(): array
@@ -340,7 +342,7 @@ it('does not rank a stale embedding while a section is awaiting a new vector', f
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
 
     expect($service->similar($perimeter, 'Original content'))->toBeEmpty()
-        ->and($service->sectionsNeedingEmbed()->modelKeys())->toContain($section->id);
+        ->and($service->sectionsNeedingEmbed()->pluck('id')->all())->toContain($section->id);
 
     $service->embedSection($section);
     expect($service->similar($perimeter, 'Changed content')[0]['section_id'])->toBe($section->id);
@@ -359,4 +361,24 @@ it('discards an embedding completed after the source text changed', function ():
     app(BrainEmbeddingService::class)->embedSection($section);
 
     expect($section->embeddings()->exists())->toBeFalse();
+});
+
+it('queues every eligible section across embedding batches', function (): void {
+    config(['ai.embeddings.enabled' => true]);
+    Queue::fake();
+    $section = embeddingsSection(embeddingsSeed(), 'Batch fixture', 'Body');
+    $copies = [];
+    $count = BrainEmbeddingService::SECTION_BATCH_SIZE + 1;
+    foreach (range(1, $count - 1) as $position) {
+        $copies[] = [
+            ...$section->getRawOriginal(),
+            'id' => (string) Str::uuid7(),
+            'anchor' => 'batch-fixture-'.$position,
+            'position' => $position + 1,
+        ];
+    }
+    ItemSection::query()->insert($copies);
+
+    $this->artisan('instituta:embed', ['--queue' => true])->expectsOutputToContain("Queued {$count} section(s)")->assertSuccessful();
+    Queue::assertPushed(EmbedItemSectionJob::class, $count);
 });

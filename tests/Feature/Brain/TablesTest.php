@@ -109,3 +109,30 @@ it('shows one structured table', function (): void {
 it('requires authentication for structured tables', function (): void {
     $this->get(route('tables.index'))->assertRedirect();
 });
+
+it('continues past the row cap without dropping tied positions', function (): void {
+    $seed = tablesSeed();
+    $table = $seed['table'];
+    $created = StructuredRow::factory()->count(51)->sequence(fn ($sequence): array => [
+        'values' => ['name' => 'row-'.$sequence->index],
+    ])->create([
+        'structured_table_id' => $table->id,
+        'item_id' => $table->item_id,
+        'organisation_id' => $table->organisation_id,
+        'company_id' => $table->company_id,
+        'product_id' => $table->product_id,
+        'position' => 1,
+    ]);
+    $this->actingAs($seed['user']);
+
+    $first = $this->get(route('tables.show', ['item' => $table->item_id, 'table' => $table->table_key]))
+        ->assertOk()->viewData('page')['props']['table'];
+    $second = $this->get($first['pagination']['next'])->assertOk()->viewData('page')['props']['table'];
+
+    expect($first['rows'])->toHaveCount(50)
+        ->and($second['rows'])->toHaveCount(2)
+        ->and($second['pagination']['next'])->toBeNull()
+        ->and(array_column([...$first['rows'], ...$second['rows']], 'name'))->toEqualCanonicalizing([
+            'primary', ...$created->map(fn (StructuredRow $row): string => $row->values['name'])->all(),
+        ]);
+});

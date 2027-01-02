@@ -164,6 +164,7 @@ export type ActivityMetrics = {
     first_measured: number;
     items_total: number;
     items_shown: number;
+    areas_total: number;
     areas: {
         area: string;
         total: number;

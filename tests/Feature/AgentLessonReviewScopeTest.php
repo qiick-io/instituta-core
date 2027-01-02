@@ -11,6 +11,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Scanners\SecretPiiScanner;
+use App\Data\AgentLessonQueueFiltersData;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\AgentLesson;
 use App\Models\Company;
@@ -22,6 +23,7 @@ use App\Models\Proposal;
 use App\Models\ReviewDecisionEntry;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\AgentLessonQueueService;
 use App\Services\AgentLessonService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
@@ -515,11 +517,12 @@ it('accepts 100 lesson choices and refuses a list of 101', function (): void {
     }
     $person = ($this->person)(RoleEnum::Owner);
     $review = ($this->key)($person, $person->principals()->sole(), RoleEnum::Owner, ['brain:read', 'brain-review:write']);
-    $decisions = Proposal::query()->pluck('id')->map(static fn (string $id): array => ['proposal_id' => $id, 'decision' => 'approve'])->all();
+    $decisions = Proposal::query()->orderBy('id')->pluck('id')->map(static fn (string $id): array => ['proposal_id' => $id, 'decision' => 'approve'])->all();
 
     $tooMany = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => $decisions]);
     expect($tooMany['content'][0]['text'])->toStartWith('[validation_failed]');
-    $prepared = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => array_slice($decisions, 0, 100)])['structuredContent'];
+    $response = ($this->tool)($review, 'instituta_review_prepare', ['decisions' => array_slice($decisions, 0, 100)]);
+    $prepared = $response['structuredContent'] ?? throw new RuntimeException($response['content'][0]['text'] ?? 'No structured review response.');
     expect($prepared['refused'])->toBe([])
         ->and($prepared['entries'])->toHaveCount(100)
         ->and(ReviewDecisionEntry::query()->where('review_decision_set_id', $prepared['decision_set_id'])->count())->toBe(100)
@@ -552,4 +555,36 @@ it('prepares and confirms lessons of many products without a round of queries fo
 
     ($this->confirm)($reviewer, $prepared['decision_set_id']);
     expect(Proposal::query()->where('status', 'accepted')->count())->toBe(25);
+});
+
+it('caps the ranked snapshot and reloads only the requested draft IDs', function (): void {
+    $queue = app(AgentLessonQueueService::class);
+    $limit = AgentLessonQueueService::SNAPSHOT_LIMIT;
+    $entries = [];
+    foreach (range(1, $limit + 2) as $position) {
+        $id = (string) Str::uuid7();
+        $entries[$id] = [
+            'entry' => (new Proposal)->forceFill(['id' => $id, 'path' => 'lessons/'.$id, 'created_at' => now()->subMinutes($position)]),
+            'draft' => null,
+            'block' => null,
+        ];
+    }
+
+    $loads = [];
+    $initial = static function () use ($entries): iterable {
+        yield from $entries;
+    };
+    $reload = static function (array $ids) use ($entries, &$loads): array {
+        $loads[] = count($ids);
+
+        return array_intersect_key($entries, array_flip($ids));
+    };
+    $filters = AgentLessonQueueFiltersData::fromInput([]);
+    $first = $queue->page('test-queue', $filters, null, 2, $initial, $reload);
+    $second = $queue->page('test-queue', $filters, $first['next_cursor'], 2, $initial, $reload);
+
+    expect($first)->toMatchArray(['available' => $limit, 'total' => $limit + 2])
+        ->and(array_keys($first['entries']))->toBe(array_slice(array_reverse(array_keys($entries)), 0, 2))
+        ->and(array_keys($second['entries']))->toBe(array_slice(array_reverse(array_keys($entries)), 2, 2))
+        ->and(max($loads))->toBe(2);
 });

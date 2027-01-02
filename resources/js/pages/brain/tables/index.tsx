@@ -1,5 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
+import {
+    AdjacentPageLinks,
+    type AdjacentPages,
+} from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -29,9 +33,14 @@ type TablesListRow = {
 type Props = {
     tables: TablesListRow[];
     hasPerimeter: boolean;
+    pagination: AdjacentPages;
 };
 
-export default function BrainTablesIndex({ tables, hasPerimeter }: Props) {
+export default function BrainTablesIndex({
+    tables,
+    hasPerimeter,
+    pagination,
+}: Props) {
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
@@ -45,7 +54,10 @@ export default function BrainTablesIndex({ tables, hasPerimeter }: Props) {
     return (
         <AppLayout {...layoutProps}>
             <Head title={t('brain.tables.title')} />
-            <PageLayout description={t('brain.tables.description')}>
+            <PageLayout
+                description={t('brain.tables.description')}
+                footer={<AdjacentPageLinks pagination={pagination} />}
+            >
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}

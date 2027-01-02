@@ -48,6 +48,7 @@ export function DashboardOverviewPanel({
     areaCounts,
     manageableAreas,
     sources,
+    sourcesTotal,
     proposals,
     apiKeys,
     latestActivity,
@@ -149,9 +150,19 @@ export function DashboardOverviewPanel({
                     title={t('dashboard.areasTitle')}
                     description={t('dashboard.areasDescription')}
                     footer={
-                        manageableAreas !== null ? (
-                            <ManageAreasDialog {...manageableAreas} />
-                        ) : undefined
+                        <>
+                            {areaCounts.length < contentStats.areas_covered ? (
+                                <p className="text-sm text-muted-foreground">
+                                    {t('common.showingCount', {
+                                        shown: areaCounts.length,
+                                        total: contentStats.areas_covered,
+                                    })}
+                                </p>
+                            ) : null}
+                            {manageableAreas !== null ? (
+                                <ManageAreasDialog {...manageableAreas} />
+                            ) : null}
+                        </>
                     }
                 >
                     <Table>
@@ -209,6 +220,16 @@ export function DashboardOverviewPanel({
                     className="xl:col-span-8"
                     title={t('dashboard.sourcesTitle')}
                     description={t('dashboard.sourcesDescription')}
+                    footer={
+                        sources.length < sourcesTotal ? (
+                            <p className="text-sm text-muted-foreground">
+                                {t('common.showingCount', {
+                                    shown: sources.length,
+                                    total: sourcesTotal,
+                                })}
+                            </p>
+                        ) : undefined
+                    }
                 >
                     <Table>
                         <TableHeader>
@@ -395,6 +416,16 @@ export function DashboardOverviewPanel({
                         description={t('dashboard.healthDescription')}
                     >
                         <BrainHealthIssuesTable issues={health.issues} />
+                        {health.issues_shown !== undefined &&
+                        health.issues_total !== undefined &&
+                        health.issues_shown < health.issues_total ? (
+                            <p className="text-sm text-muted-foreground">
+                                {t('common.showingCount', {
+                                    shown: health.issues_shown,
+                                    total: health.issues_total,
+                                })}
+                            </p>
+                        ) : null}
                     </DashboardCard>
                 </section>
             ) : null}

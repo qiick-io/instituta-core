@@ -19,13 +19,13 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityRetentionService;
-use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\PersonalDataExportFixture;
 
 /*
  * "Export my data" (fleet F37, GDPR Art. 15 / 20): one JSON document of Instituta's stores; the
@@ -111,7 +111,7 @@ it('exports the person\'s data in every organisation in the F37 shape', function
     $this->actingAs($user);
     app(SettingsRepositoryService::class)->save(['app_name' => 'Instance setting value']);
 
-    $document = app(PersonalDataExportService::class)->export($user, 'cli');
+    $document = PersonalDataExportFixture::document($user, 'cli');
 
     expect($document['product'])->toBe('instituta')
         ->and($document['exported_at'])->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/')
@@ -175,7 +175,7 @@ it('redacts legacy gap notification text outside the export subject’s client p
     ]);
 
     $this->actingAs($guest);
-    $document = app(PersonalDataExportService::class)->export($guest, 'cli');
+    $document = PersonalDataExportFixture::document($guest, 'cli');
     $notification = $document['packages']['instituta']['notifications']['rows'][0];
 
     expect(json_decode($notification['data'], true))->toBe(['type' => 'gap_reported']);
@@ -188,7 +188,7 @@ it('exports the records of the agents the person owns', function (): void {
     ApiKey::factory()->create(['owner_principal_id' => $agent->id, 'name' => 'Agent key']);
     Proposal::factory()->create(['proposed_by_principal_id' => $agent->id, 'body' => 'Agent draft body']);
 
-    $instituta = app(PersonalDataExportService::class)->export($user, 'cli')['packages']['instituta'];
+    $instituta = PersonalDataExportFixture::document($user, 'cli')['packages']['instituta'];
 
     expect(collect($instituta['principals']['rows'])->pluck('id'))->toContain($agent->id)
         ->and(collect($instituta['api_keys']['rows'])->pluck('name'))->toContain('Agent key')
@@ -212,7 +212,7 @@ it('leaves out other people\'s data, secrets and internal digests', function ():
     activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => $other->email])->log('Failed login attempt');
     activity()->causedBy($user)->performedOn($other)->event('updated')->withProperties(['attributes' => ['first_name' => 'Otherina']])->log('updated');
 
-    $document = app(PersonalDataExportService::class)->export($user, 'cli');
+    $document = PersonalDataExportFixture::document($user, 'cli');
     $instituta = $document['packages']['instituta'];
     $json = json_encode($document, JSON_THROW_ON_ERROR);
 
@@ -241,7 +241,7 @@ it('writes nothing but one audit entry without the content', function (): void {
     $before = collect($tables)->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()]);
     $activityCount = Activity::query()->count();
 
-    app(PersonalDataExportService::class)->export($user, 'profile', $user);
+    PersonalDataExportFixture::document($user, 'profile', $user);
 
     foreach ($tables as $table) {
         expect(DB::table($table)->get()->toJson())->toBe($before[$table]);
@@ -270,8 +270,9 @@ it('lets only the signed-in person download their own data after confirming thei
     $response->assertOk()
         ->assertHeader('Cache-Control', 'no-store, private')
         ->assertDownload('instituta-personal-data-'.now()->utc()->format('Y-m-d').'.json');
-    expect($response->json('packages.instituta.users.rows.0.email'))->toBe('export-me@example.test')
-        ->and($response->getContent())->not->toContain($other->email);
+    $json = $response->streamedContent();
+    expect(data_get(json_decode($json, true, flags: JSON_THROW_ON_ERROR), 'packages.instituta.users.rows.0.email'))->toBe('export-me@example.test')
+        ->and($json)->not->toContain($other->email);
 });
 
 it('throttles the download', function (): void {
@@ -321,7 +322,7 @@ it('leaves out failed sign-ins from before the account existed', function (): vo
     $this->travel(1)->hours();
     $attempt();
 
-    $failedSignIns = collect(app(PersonalDataExportService::class)->export($user, 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed');
+    $failedSignIns = collect(PersonalDataExportFixture::document($user, 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed');
 
     expect($failedSignIns)->toHaveCount(4)
         ->and($failedSignIns->pluck('at')->unique()->values()->all())->toBe([
@@ -334,7 +335,7 @@ it('leaves out failed sign-ins from before the account got its current email or 
         event(new Failed('web', null, ['email' => 'freed@example.test', 'password' => 'typed']));
         activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'freed-name'])->log('Failed login attempt');
     };
-    $failedSignIns = static fn (User $user): array => collect(app(PersonalDataExportService::class)->export($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])
+    $failedSignIns = static fn (User $user): array => collect(PersonalDataExportFixture::document($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])
         ->where('event', 'failed')->pluck('at')->all();
     $this->freezeSecond();
     $user = exportSubject($this->organisationA);
@@ -370,7 +371,7 @@ function failOnFreedIdentifiers(): void
 
 function exportedFailures(User $user): int
 {
-    return collect(app(PersonalDataExportService::class)->export($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed')->count();
+    return collect(PersonalDataExportFixture::document($user->refresh(), 'cli')['packages']['instituta']['activity_log']['rows'])->where('event', 'failed')->count();
 }
 
 it('tells attempts in the second of the change apart by their order, and leaves them out once that is unknown', function (bool $isNewAccount): void {
@@ -496,4 +497,26 @@ it('fails closed: a store error yields no document and no audit entry', function
         putenv('INSTITUTA_API_KEY');
     }
     expect(Activity::query()->where('event', 'personal_data.exported')->exists())->toBeFalse();
+});
+
+it('writes all session rows across the export batch boundary', function (): void {
+    $user = exportSubject($this->organisationA);
+    $ids = range(1, 1002);
+    foreach (array_chunk($ids, 100) as $chunk) {
+        DB::table('sessions')->insert(array_map(fn (int $sequence): array => [
+            'id' => str_pad((string) $sequence, 40, '0', STR_PAD_LEFT),
+            'user_id' => $user->id,
+            'payload' => 'session secret',
+            'user_agent' => 'fixture-'.$sequence,
+            'last_activity' => $sequence,
+        ], $chunk));
+    }
+
+    $sessions = array_values(array_filter(
+        PersonalDataExportFixture::document($user, 'cli')['packages']['instituta']['sessions']['rows'],
+        fn (array $row): bool => str_starts_with((string) $row['user_agent'], 'fixture-'),
+    ));
+    expect($sessions)->toHaveCount(1002)
+        ->and($sessions[1000]['user_agent'])->toBe('fixture-1001')
+        ->and($sessions[1001])->not->toHaveKey('id')->not->toHaveKey('payload');
 });

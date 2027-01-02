@@ -29,6 +29,8 @@ final class AgentLessonQueueService
 {
     public const int PREVIEW_CASES = 5;
 
+    public const int SNAPSHOT_LIMIT = 250;
+
     private const int CASE_WEIGHT = 4;
 
     private const int MAX_SCORED_CASES = 10;
@@ -45,42 +47,45 @@ final class AgentLessonQueueService
      * @template TEntry of QueueEntry
      *
      * @param  positive-int  $limit
-     * @param  Closure(): array<string, TEntry>  $initial  Scoped drafts and authorised browser shells.
+     * @param  Closure(): iterable<string, TEntry>  $initial  Scoped drafts and authorised browser shells.
      * @param  Closure(list<string>): array<string, TEntry>  $reload  Live checks for only the IDs under this cursor.
-     * @return array{entries: array<string, TEntry>, ranks: array<string, Rank>, next_cursor: string|null, previous_cursor: string|null, products: array<string, string>}
+     * @return array{entries: array<string, TEntry>, ranks: array<string, Rank>, next_cursor: string|null, previous_cursor: string|null, products: array<string, string>, available: int, total: int}
      */
     public function page(string $reader, AgentLessonQueueFiltersData $filters, ?string $cursor, int $limit, Closure $initial, Closure $reload): array
     {
         $binding = hash('sha256', json_encode([$reader, $filters->values()], JSON_THROW_ON_ERROR));
         if ($cursor === null) {
-            $entries = $initial();
             $now = now('UTC')->getTimestamp();
             $id = (string) Str::uuid7();
             $ranks = [];
             $products = [];
-            foreach ($entries as $entryId => $entry) {
+            $total = 0;
+            foreach ($initial() as $entryId => $entry) {
                 if (! $this->isEligible($entry)) {
                     continue;
                 }
 
                 $draft = $entry['draft'];
-                if ($draft !== null) {
+                if ($draft !== null && count($products) < self::SNAPSHOT_LIMIT) {
                     $products[$draft['lesson']->product_id] = $draft['text']['product_name'];
                 }
 
                 $rank = $draft === null ? null : $this->rank($entry['entry'], $draft['cases'], $now);
-                if ($this->matches($entry, $rank, $filters, $now)) {
-                    $ranks[$entryId] = $rank;
+                if (! $this->matches($entry, $rank, $filters, $now)) {
+                    continue;
+                }
+
+                $total++;
+                $ranks[$entryId] = [$rank === null, -($rank['score'] ?? 0), $entry['entry']->created_at?->getTimestamp(), $entryId];
+                if (count($ranks) >= self::SNAPSHOT_LIMIT * 2) {
+                    uasort($ranks, static fn (array $first, array $second): int => $first <=> $second);
+                    $ranks = array_slice($ranks, 0, self::SNAPSHOT_LIMIT, preserve_keys: true);
                 }
             }
 
-            $ids = array_keys($ranks);
-            usort($ids, static fn (string $first, string $second): int => [
-                $ranks[$first] === null, -($ranks[$first]['score'] ?? 0), $entries[$first]['entry']->created_at?->getTimestamp(), $first,
-            ] <=> [
-                $ranks[$second] === null, -($ranks[$second]['score'] ?? 0), $entries[$second]['entry']->created_at?->getTimestamp(), $second,
-            ]);
-            $snapshot = ['binding' => $binding, 'ids' => $ids, 'at' => $now];
+            uasort($ranks, static fn (array $first, array $second): int => $first <=> $second);
+            $ids = array_slice(array_keys($ranks), 0, self::SNAPSHOT_LIMIT);
+            $snapshot = ['binding' => $binding, 'ids' => $ids, 'at' => $now, 'total' => $total];
             if (count($ids) > $limit) {
                 Cache::put($this->cacheKey($id), $snapshot, now()->addMinutes(self::SNAPSHOT_MINUTES));
             }
@@ -90,10 +95,10 @@ final class AgentLessonQueueService
             $snapshot = Cache::get($this->cacheKey($id));
             if (! is_array($snapshot) || ($snapshot['binding'] ?? null) !== $binding
                 || ! is_array($snapshot['ids'] ?? null) || ! array_is_list($snapshot['ids'])
-                || ! array_all($snapshot['ids'], static fn (mixed $id): bool => is_string($id)) || ! is_int($snapshot['at'] ?? null)) {
+                || ! array_all($snapshot['ids'], static fn (mixed $id): bool => is_string($id)) || ! is_int($snapshot['at'] ?? null)
+                || ! is_int($snapshot['total'] ?? null)) {
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'The review cursor expired or belongs to different filters. Start the list again.');
             }
-            $entries = [];
             $products = [];
         }
 
@@ -101,7 +106,7 @@ final class AgentLessonQueueService
         $next = $position;
         // A later page rechecks scope and open state. Receiving a case never moves an ID in this snapshot.
         foreach (array_chunk(array_slice($snapshot['ids'], $position), $limit) as $chunk) {
-            $current = $cursor === null ? $entries : $reload($chunk);
+            $current = $reload($chunk);
             foreach ($chunk as $entryId) {
                 $entry = $current[$entryId] ?? null;
                 if ($entry !== null && $this->isEligible($entry)) {
@@ -123,6 +128,8 @@ final class AgentLessonQueueService
 
         return [
             'entries' => $page, 'ranks' => $ranks, 'products' => $products,
+            'available' => count($snapshot['ids']),
+            'total' => $snapshot['total'],
             'next_cursor' => $next < count($snapshot['ids']) ? $this->cursor($id, $next) : null,
             'previous_cursor' => $position > 0 ? $this->cursor($id, max(0, $position - $limit)) : null,
         ];

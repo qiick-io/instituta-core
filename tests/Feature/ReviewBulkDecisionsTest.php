@@ -30,7 +30,6 @@ use App\Models\VaultVersion;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
-use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\QueryException;
@@ -45,6 +44,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 use Tests\Support\McpOutputSchemaAssertions;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
@@ -568,7 +568,7 @@ it('resumes an interrupted job without applying or auditing a committed entry tw
         ])
         ->and(Activity::query()->where('event', 'review.decisions_completed')->exists())->toBeFalse();
     expect($set->fresh()->getRawOriginal('confirmation'))->not->toContain('The form checks the deadline.')
-        ->and(json_encode(app(PersonalDataExportService::class)->export($this->owner, 'cli'), JSON_THROW_ON_ERROR))
+        ->and(PersonalDataExportFixture::json($this->owner, 'cli'))
         ->toContain('The form checks the deadline.');
     $secondEntry = $set->entries()->where('proposal_id', $second->id)->sole();
 

@@ -204,3 +204,18 @@ it('serves the health over MCP to owner keys', function (): void {
     $setKey(healthKey($this->organisation, RoleEnum::Member)['key']);
     HttpBrainServer::resource(InstitutaHealthResource::class)->assertHasErrors(['[forbidden]']);
 });
+
+it('caps health issue details while counting every visible issue', function (): void {
+    $source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
+    Item::factory()->count(52)->for($source)->create([
+        'organisation_id' => $this->organisation->id,
+        'status' => 'active',
+        'visibility' => VisibilityEnum::Internal,
+        'review_date' => now()->subDay(),
+    ]);
+
+    $response = $this->getJson('/api/v1/health/brain', ['Authorization' => 'Bearer '.healthKey($this->organisation, RoleEnum::Owner)['plain']]);
+    $response->assertOk()->assertJsonCount(50, 'issues')->assertJsonPath('issues_shown', 50);
+    expect($response->json('issues_total'))->toBeGreaterThanOrEqual(52)
+        ->and($response->json('counts.review_overdue'))->toBeGreaterThanOrEqual(52);
+});

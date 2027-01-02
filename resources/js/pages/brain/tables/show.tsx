@@ -1,5 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
+import {
+    AdjacentPageLinks,
+    type AdjacentPages,
+} from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
 import {
     Table,
@@ -38,6 +42,7 @@ type TablePayload = {
     item_path: string;
     columns: string[];
     rows: Record<string, unknown>[];
+    pagination: AdjacentPages;
 };
 
 type Props = {
@@ -69,6 +74,7 @@ export default function BrainTableShow({ table }: Props) {
                 description={t('brain.tables.showDescription', {
                     item: table.item_title,
                 })}
+                footer={<AdjacentPageLinks pagination={table.pagination} />}
                 filters={
                     <div className="flex flex-wrap items-center gap-2">
                         <Link

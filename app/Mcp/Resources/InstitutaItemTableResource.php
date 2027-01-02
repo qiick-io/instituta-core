@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Resources;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -20,7 +21,7 @@ use Laravel\Mcp\Support\UriTemplate;
  */
 #[Name('item-table')]
 #[MimeType('application/json')]
-#[Description('One structured table and its rows inside a visible item.')]
+#[Description('Read a visible table page. Follow the returned next_uri unchanged.')]
 class InstitutaItemTableResource extends Resource implements HasUriTemplate
 {
     public function __construct(private readonly HttpBrainContext $brain) {}
@@ -32,15 +33,27 @@ class InstitutaItemTableResource extends Resource implements HasUriTemplate
 
     public function handle(Request $request): Response
     {
-        $table = $this->brain->contract()->table(
-            $this->brain->perimeter(),
-            $this->brain->apiKey(),
-            rawurldecode((string) $request->get('reference')),
-            rawurldecode((string) $request->get('table_key')),
-        );
+        $reference = (string) $request->get('reference');
+        [$tableKey, $cursor] = array_pad(explode('?cursor=', (string) $request->get('table_key'), 2), 2, null);
+        try {
+            $table = $this->brain->contract()->table(
+                $this->brain->perimeter(),
+                $this->brain->apiKey(),
+                rawurldecode($reference),
+                rawurldecode((string) $tableKey),
+                cursor: $cursor === null ? null : rawurldecode($cursor),
+            );
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
 
-        return $table === null
-            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Table not found.'))
-            : $this->brain->resourceJson($table);
+        if ($table === null) {
+            return Response::error(ContractErrorCodeEnum::NotFound->mcpText('Table not found.'));
+        }
+
+        $next = $table['next_cursor'] ?? null;
+        $table['next_uri'] = is_string($next) ? 'instituta://items/'.$reference.'/tables/'.$tableKey.'?cursor='.rawurlencode($next) : null;
+
+        return $this->brain->resourceJson($table);
     }
 }

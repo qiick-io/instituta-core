@@ -21,9 +21,9 @@ use App\Models\StructuredTable;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\LazyCollection;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -34,6 +34,8 @@ use ZipArchive;
  */
 final class ClientExportService
 {
+    private const int ASSET_INDEX_LINE_BYTES = 256;
+
     public function __construct(
         private readonly BrainPerimeterQueryService $perimeters,
         private readonly ClientOffboardingInventoryService $inventory,
@@ -75,18 +77,15 @@ final class ClientExportService
     {
         $company->loadMissing('organisation');
         $products = $this->perimeters->restrict(Product::query(), $perimeter, BrainResourceRegistryService::EXPORT)->where('company_id', $company->id);
-        $sources = $this->inventory->forClient($this->perimeters->restrict(Source::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
-            ->orderBy('name')->get();
-        $items = $this->inventory->forClient($this->perimeters->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
-            ->orderBy('path')->get();
+        $sources = $this->inventory->forClient($this->perimeters->restrict(Source::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company);
+        $items = $this->inventory->forClient($this->perimeters->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company);
 
-        $itemIds = $items->pluck('id')->all();
+        $itemIds = (clone $items)->select('items.id');
         $personalDataRevisions = $this->inventory->protectedRevisions($this->perimeters->restrict(ItemRevision::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
-            ->whereIn('source_id', $sources->pluck('id')->all())
-            ->orderBy('created_at')->orderBy('id')->get();
+            ->whereIn('source_id', (clone $sources)->select('sources.id'));
 
         $omittedItems = $this->inventory->forClient(Item::query(), $company)->whereNotNull('personal_data_consent_id')->count()
-            - $items->filter(static fn (Item $item): bool => $item->hasPersonalData())->count();
+            - (clone $items)->whereNotNull('items.personal_data_consent_id')->count();
         $omittedRevisions = $this->inventory->protectedRevisions(ItemRevision::query(), $company)->count() - $personalDataRevisions->count();
         if ($omittedItems > 0 || $omittedRevisions > 0) {
             throw new InvalidArgumentException(
@@ -98,20 +97,11 @@ final class ClientExportService
             );
         }
 
-        $sections = $itemIds === []
-            ? collect()
-            : ItemSection::query()->whereIn('item_id', $itemIds)->orderBy('position')->get();
-        $links = $itemIds === []
-            ? collect()
-            : ItemLink::query()->whereIn('from_item_id', $itemIds)
-                ->where(fn ($links) => $links->whereNull('to_item_id')->orWhereIn('to_item_id', $itemIds))->orderBy('target')->get();
-        $tables = $itemIds === []
-            ? collect()
-            : StructuredTable::query()->whereIn('item_id', $itemIds)->orderBy('position')->get();
-        $tableIds = $tables->pluck('id')->all();
-        $rows = $tableIds === []
-            ? collect()
-            : StructuredRow::query()->whereIn('structured_table_id', $tableIds)->orderBy('position')->get();
+        $sections = ItemSection::query()->whereIn('item_id', $itemIds);
+        $links = ItemLink::query()->whereIn('from_item_id', $itemIds)
+            ->where(fn ($links) => $links->whereNull('to_item_id')->orWhereIn('to_item_id', $itemIds));
+        $tables = StructuredTable::query()->whereIn('item_id', $itemIds);
+        $rows = StructuredRow::query()->whereIn('structured_table_id', (clone $tables)->select('id'));
 
         File::ensureDirectoryExists($root);
 
@@ -130,24 +120,21 @@ final class ClientExportService
                 'kind' => $company->kind->value,
             ],
             'products' => $products
-                ->orderBy('slug')
-                ->get(['id', 'slug', 'name', 'inherits_from_parent'])
+                ->select('id', 'slug', 'name', 'inherits_from_parent')->lazyById()
                 ->map(fn (Product $product): array => [
                     'id' => $product->id,
                     'slug' => $product->slug,
                     'name' => $product->name,
                     'inherits_from_parent' => $product->inherits_from_parent,
-                ])
-                ->values()
-                ->all(),
-            'sources' => $sources->map(fn (Source $source): array => [
+                ]),
+            'sources' => $sources->lazyById()->map(fn (Source $source): array => [
                 'id' => $source->id,
                 'name' => $source->name,
                 'provider' => $source->provider->value,
                 'last_synced_commit' => $source->last_synced_commit,
                 'company_id' => $source->company_id,
                 'product_id' => $source->product_id,
-            ])->values()->all(),
+            ]),
             'counts' => [
                 'items' => $items->count(),
                 'sections' => $sections->count(),
@@ -158,7 +145,7 @@ final class ClientExportService
         ];
 
         $index = [
-            'items' => $items->map(fn (Item $item): array => [
+            'items' => $items->lazyById()->map(fn (Item $item): array => [
                 'id' => $item->id,
                 'organisation_id' => $item->organisation_id,
                 'company_id' => $item->company_id,
@@ -180,42 +167,42 @@ final class ClientExportService
                 'effective_date' => $item->effective_date?->toDateString(),
                 'review_date' => $item->review_date?->toDateString(),
                 'resolution_key' => $item->resolution_key,
-            ])->values()->all(),
+            ]),
             // Protected history stays reachable for offboarding after a disable and re-sync.
-            'personal_data_revisions' => $personalDataRevisions->map(static function (ItemRevision $revision): array {
+            'personal_data_revisions' => $personalDataRevisions->lazyById()->map(static function (ItemRevision $revision): array {
                 $metadata = $revision->metadata;
                 unset($metadata['item']['personal_data_consent_id']);
 
                 return ['id' => $revision->id, ...$metadata];
-            })->values()->all(),
-            'protected_assets' => $this->exportProtectedAssets($root, $items, $personalDataRevisions),
-            'sections' => $sections->map(fn (ItemSection $section): array => $section->only([
+            }),
+            'protected_assets' => $this->exportProtectedAssets(
+                $root, (clone $items)->whereNotNull('items.personal_data_consent_id')->lazyById(), $personalDataRevisions->lazyById(),
+            ),
+            'sections' => $sections->lazyById()->map(fn (ItemSection $section): array => $section->only([
                 'id', 'item_id', 'organisation_id', 'company_id', 'product_id',
                 'anchor', 'heading', 'level', 'position', 'body', 'blocks',
-            ]))->values()->all(),
-            'links' => $links->map(fn (ItemLink $link): array => $link->only([
+            ])),
+            'links' => $links->lazyById()->map(fn (ItemLink $link): array => $link->only([
                 'id', 'from_item_id', 'to_item_id', 'organisation_id', 'company_id',
                 'product_id', 'target', 'relation',
-            ]))->values()->all(),
-            'tables' => $tables->map(fn (StructuredTable $table): array => $table->only([
+            ])),
+            'tables' => $tables->lazyById()->map(fn (StructuredTable $table): array => $table->only([
                 'id', 'item_id', 'organisation_id', 'company_id', 'product_id',
                 'table_key', 'columns', 'position',
-            ]))->values()->all(),
-            'rows' => $rows->map(fn (StructuredRow $row): array => $row->only([
+            ])),
+            'rows' => $rows->lazyById()->map(fn (StructuredRow $row): array => $row->only([
                 'id', 'structured_table_id', 'item_id', 'organisation_id', 'company_id',
                 'product_id', 'values', 'position',
-            ]))->values()->all(),
+            ])),
         ];
 
-        $manifestPath = $root.'/manifest.json';
+        $writer = app(JsonExportService::class);
+        $writer->writeFile($root.'/manifest.json', $manifest);
         $indexPath = $root.'/index.json';
-
-        if (File::put($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n") === false) {
-            throw new RuntimeException('Failed to write manifest.json');
-        }
-        $indexContents = json_encode($index, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        if (File::put($indexPath, $indexContents) !== strlen($indexContents)) {
-            throw new RuntimeException('Failed to write index.json');
+        $writer->writeFile($indexPath, $index);
+        $indexHash = hash_file('sha256', $indexPath);
+        if ($indexHash === false) {
+            throw new RuntimeException('Failed to verify index.json.');
         }
 
         if ($this->exports->isManaged($path)) {
@@ -226,7 +213,7 @@ final class ClientExportService
             'company_id' => $company->id,
             'status' => OffboardingStatusEnum::Exported,
             'export_path' => $path,
-            'export_index_hash' => hash('sha256', $indexContents),
+            'export_index_hash' => $indexHash,
             'requested_at' => now(),
         ]);
 
@@ -240,31 +227,39 @@ final class ClientExportService
     }
 
     /**
-     * @param  Collection<int, Item>  $items
-     * @param  Collection<int, ItemRevision>  $revisions
-     * @return array<string, string> Expected SHA-256 digest by export path.
+     * @param  LazyCollection<int, Item>  $items
+     * @param  LazyCollection<int, ItemRevision>  $revisions
+     * @return iterable<string, string> Expected SHA-256 digest by export path.
      */
-    private function exportProtectedAssets(string $root, Collection $items, Collection $revisions): array
+    private function exportProtectedAssets(string $root, LazyCollection $items, LazyCollection $revisions): iterable
     {
-        $assets = [];
-        $protected = $items->filter(static fn (Item $item): bool => $item->hasPersonalData())
-            ->concat($revisions->map(static fn (ItemRevision $revision): Item => (new Item)->newFromBuilder($revision->metadata['item'])));
+        $seen = $this->exports->stagingDirectory();
+        $protected = $items->concat($revisions->map(static fn (ItemRevision $revision): Item => (new Item)->newFromBuilder($revision->metadata['item'])));
 
-        foreach ($protected as $item) {
-            $metadata = $item->frontmatter['asset'] ?? null;
-            $sha256 = is_array($metadata) ? ($metadata['sha256'] ?? null) : null;
-            if (! is_string($sha256)) {
-                continue;
-            }
+        try {
+            foreach ($protected as $item) {
+                $metadata = $item->frontmatter['asset'] ?? null;
+                $sha256 = is_array($metadata) ? ($metadata['sha256'] ?? null) : null;
+                if (! is_string($sha256)) {
+                    continue;
+                }
 
-            $path = 'assets/'.$item->source_id.'/'.$sha256;
-            if (! isset($assets[$path])) {
+                $path = 'assets/'.$item->source_id.'/'.$sha256;
+                $marker = $seen.'/'.hash('sha256', $path);
+                if (is_file($marker)) {
+                    continue;
+                }
+
                 app(BrainAssetStorageService::class)->copyForExport($item->organisation_id, $item->source_id, $sha256, $root.'/'.$path);
-                $assets[$path] = $sha256;
-            }
-        }
+                if (! touch($marker)) {
+                    throw new RuntimeException('Could not record a protected attachment in the export.');
+                }
 
-        return $assets;
+                yield $path => $sha256;
+            }
+        } finally {
+            File::deleteDirectory($seen);
+        }
     }
 
     /**
@@ -272,9 +267,7 @@ final class ClientExportService
      */
     public function zipExportDirectory(OffboardingRequest $offboarding, string $slug): string
     {
-        $index = $this->inventory->readExportIndex($offboarding);
         $exportPath = (string) $offboarding->export_path;
-        $assets = $this->inventory->verifiedAssetPaths($exportPath, $index['protected_assets']);
 
         $zipPath = storage_path('framework/cache/'.$slug.'-export-'.uniqid('', true).'.zip');
         File::ensureDirectoryExists(dirname($zipPath));
@@ -288,9 +281,25 @@ final class ClientExportService
         $staging = $this->exports->stagingDirectory();
 
         try {
-            foreach (['manifest.json', 'index.json', ...$assets] as $fileName) {
+            $index = $staging.'/index.json';
+            $this->exports->copyTo($exportPath, 'index.json', $index);
+            $hash = hash_file('sha256', $index);
+            if ($hash === false || $offboarding->export_index_hash === null || ! hash_equals($offboarding->export_index_hash, $hash)) {
+                throw new InvalidArgumentException('The export has changed. Create a new client export.');
+            }
+
+            $this->exports->copyTo($exportPath, 'manifest.json', $staging.'/manifest.json');
+            if (! $archive->addFile($index, 'index.json') || ! $archive->addFile($staging.'/manifest.json', 'manifest.json')) {
+                throw new RuntimeException('Failed to include a file in the export archive.');
+            }
+
+            foreach ($this->protectedAssetPaths($index) as $fileName => $digest) {
                 $destination = $staging.'/'.$fileName;
                 $this->exports->copyTo($exportPath, $fileName, $destination);
+                if (hash_file('sha256', $destination) !== $digest) {
+                    throw new InvalidArgumentException('A protected attachment has changed. Create a complete client export first.');
+                }
+
                 if (! $archive->addFile($destination, $fileName)) {
                     throw new RuntimeException('Failed to include a file in the export archive.');
                 }
@@ -309,5 +318,55 @@ final class ClientExportService
         } finally {
             File::deleteDirectory($staging);
         }
+    }
+
+    /**
+     * Both index writers put top-level fields on four-space lines. The verified index can hold
+     * much larger document records, so scan just the asset object with a fixed line buffer.
+     *
+     * @return iterable<string, string>
+     */
+    private function protectedAssetPaths(string $index): iterable
+    {
+        $stream = fopen($index, 'rb');
+        if ($stream === false) {
+            throw new RuntimeException('Could not read the client export index.');
+        }
+
+        try {
+            $isAssetSection = false;
+            $isLineStart = true;
+            while (($line = fgets($stream, self::ASSET_INDEX_LINE_BYTES)) !== false) {
+                $canMatch = $isLineStart;
+                $isLineStart = str_ends_with($line, "\n");
+                if (! $canMatch || ! $isLineStart) {
+                    continue;
+                }
+
+                if (! $isAssetSection) {
+                    if (preg_match('/^    "protected_assets": (?:\[\]|\{\})[,]?\s*$/', $line) === 1) {
+                        return;
+                    }
+
+                    $isAssetSection = rtrim($line) === '    "protected_assets": {';
+
+                    continue;
+                }
+
+                if (rtrim($line, ",\r\n") === '    }') {
+                    return;
+                }
+
+                if (preg_match('~^        "(assets/[a-f0-9-]{36}/([a-f0-9]{64}))": "([a-f0-9]{64})",?\s*$~', $line, $asset) !== 1 || $asset[2] !== $asset[3]) {
+                    break;
+                }
+
+                yield $asset[1] => $asset[3];
+            }
+        } finally {
+            fclose($stream);
+        }
+
+        throw new InvalidArgumentException('The export attachment list is unreadable. Create a new client export.');
     }
 }

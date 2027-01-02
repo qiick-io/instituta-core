@@ -33,6 +33,11 @@ final class InstitutaLessonEffectCommand extends Command
             $lesson['new_mistakes'], $lesson['deliveries'],
         ], $effect['lessons']));
 
+        $shown = count($effect['lessons']);
+        if ($shown < $effect['lessons_total']) {
+            $this->line("Showing {$shown} of {$effect['lessons_total']} lessons.");
+        }
+
         ['before' => $before, 'after' => $after, 'lessons' => $count] = $effect['pooled'];
         $this->line("Pooled over {$count} lessons with enough tasks. Before: {$this->rate($before)}. After: {$this->rate($after)}.");
         $this->line($count === 0 || $before['repeats'] === 0

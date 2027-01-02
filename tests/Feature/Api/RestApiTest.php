@@ -126,6 +126,10 @@ it('returns 404 for a cross-tenant get instead of leaking existence', function (
 
     $this->getJson('/api/v1/items/'.$foreign->id, restAuth($seed))
         ->assertNotFound();
+
+    StructuredTable::factory()->for($foreign)->create(['table_key' => 'tokens']);
+    $this->getJson('/api/v1/items/'.$foreign->id.'/tables/tokens?cursor=opaque-invalid', restAuth($seed))
+        ->assertNotFound();
 });
 
 it('honours an active freeze by serving only pinned commits', function (): void {
@@ -311,6 +315,25 @@ it('returns outline get table resolve and neighbours for in-perimeter items', fu
         ->assertOk();
     $ids = collect($graph->json('nodes'))->pluck('id')->all();
     expect($ids)->toContain($item->id)->and($ids)->toContain($neighbour->id);
+
+    StructuredRow::factory()->count(51)->sequence(fn ($sequence): array => [
+        'values' => ['name' => 'match', 'value' => $sequence->index],
+    ])->create([
+        'structured_table_id' => $table->id,
+        'item_id' => $item->id,
+        'organisation_id' => $item->organisation_id,
+        'company_id' => $item->company_id,
+        'product_id' => $item->product_id,
+        'position' => 1,
+    ]);
+    $url = '/api/v1/items/'.$item->id.'/tables/tokens';
+    $first = $this->getJson($url.'?filter[name]=match', restAuth($seed))->assertOk()->assertJsonCount(50, 'rows');
+    $second = $this->getJson($url.'?filter[name]=match&cursor='.$first->json('next_cursor'), restAuth($seed))
+        ->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('next_cursor', null);
+    expect(array_column([...$first->json('rows'), ...$second->json('rows')], 'value'))->toEqualCanonicalizing(range(0, 50))
+        ->and($first->headers->get('Link'))->toContain('rel="next"');
+    $this->getJson($url.'?cursor='.$item->id, restAuth($seed))->assertUnprocessable();
+    $this->getJson($url.'?cursor=opaque-invalid', restAuth($seed))->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
 });
 
 it('requires scope on list and search', function (): void {

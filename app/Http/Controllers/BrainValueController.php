@@ -64,18 +64,15 @@ final class BrainValueController extends Controller
         $productId = $request->productId();
         $measure = $request->measure();
 
-        // One deferred group shares one authorised read. It lives in this request only, never in a service.
-        $items = null;
-        $visibleItems = function () use (&$items, $perimeter): array {
-            return $items ??= $this->activity->visibleItems($perimeter);
-        };
+        $activity = fn (): array => once(fn (): array => $this->activity->activity($perimeter, $period, $productId, $measure));
+        $unused = fn (): array => once(fn (): array => $this->activity->unused($perimeter, $productId));
 
         return Inertia::render('dashboard/activity', [
             ...$this->filters($request, $perimeter),
             'measure' => $measure->value,
-            'activity' => Inertia::defer(fn (): array => $this->activity->activity($perimeter, $visibleItems(), $period, $productId, $measure), 'activity'),
-            'areaNames' => Inertia::defer(fn (): object => (object) $this->areaNames->names($perimeter, array_values(array_unique(array_column($visibleItems(), 'area')))), 'activity'),
-            'unused' => Inertia::defer(fn (): array => $this->activity->unused($perimeter, $visibleItems(), $productId), 'activity'),
+            'activity' => Inertia::defer($activity, 'activity'),
+            'areaNames' => Inertia::defer(fn (): object => (object) $this->areaNames->names($perimeter, array_values(array_unique([...array_column($activity()['areas'], 'area'), ...array_column($unused()['items'] ?? [], 'area')]))), 'activity'),
+            'unused' => Inertia::defer($unused, 'activity'),
         ]);
     }
 

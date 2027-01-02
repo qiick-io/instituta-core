@@ -115,7 +115,7 @@ it('does not rank vectors from a previous provider model when only the provider 
     // The operator swaps AI_EMBEDDINGS_PROVIDER_MODEL (same dimensions) and keeps AI_EMBEDDINGS_MODEL_NAME / _VERSION.
     config([$providerModelKey => 'swapped-provider-model']);
 
-    expect($service->sectionsNeedingEmbed()->modelKeys())->toContain($section->id)
+    expect($service->sectionsNeedingEmbed()->pluck('id')->all())->toContain($section->id)
         ->and($service->similar($perimeter, 'alpha'))->toBe([]);
 
     $this->artisan('instituta:embed')->assertSuccessful();

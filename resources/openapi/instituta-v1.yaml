@@ -273,6 +273,12 @@ paths:
                   required: true
                   schema:
                       type: string
+                - name: cursor
+                  in: query
+                  description: Opaque next_cursor returned by the previous page. Send it unchanged.
+                  schema:
+                      type: string
+                      maxLength: 2048
                 - name: filter
                   in: query
                   description: JSON object of exact column matches, or repeated filter[col]=value
@@ -283,7 +289,12 @@ paths:
                             additionalProperties: true
             responses:
                 '200':
-                    description: Table columns and rows
+                    description: Table columns and up to 50 rows, with next_cursor and an unfiltered rows_total
+                    headers:
+                        Link:
+                            description: URL of the next page when more rows match
+                            schema:
+                                type: string
                     content:
                         application/json:
                             schema:
@@ -775,6 +786,12 @@ paths:
                                         type: object
                                         additionalProperties:
                                             type: integer
+                                    issues_shown:
+                                        type: integer
+                                        description: Number of diagnostics included, with a maximum of 50.
+                                    issues_total:
+                                        type: integer
+                                        description: Number of diagnostics visible in the perimeter.
                                     error_count:
                                         type: integer
                                     warning_count:

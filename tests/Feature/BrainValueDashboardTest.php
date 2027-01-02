@@ -101,7 +101,7 @@ function valueActivity(PerimeterData $perimeter, int $days = 7, ?string $product
 {
     $service = app(BrainActivityMetricsService::class);
 
-    return $service->activity($perimeter, $service->visibleItems($perimeter), new StatsPeriodData($days), $productId, $measure);
+    return $service->activity($perimeter, new StatsPeriodData($days), $productId, $measure);
 }
 
 /** @return array<string, mixed> */
@@ -109,7 +109,7 @@ function valueUnused(PerimeterData $perimeter, ?string $productId = null): array
 {
     $service = app(BrainActivityMetricsService::class);
 
-    return $service->unused($perimeter, $service->visibleItems($perimeter), $productId);
+    return $service->unused($perimeter, $productId);
 }
 
 it('shows a client label only for three people, and combines the others so none can be subtracted', function (array $people, array $expected): void {
@@ -276,14 +276,17 @@ it('approves a label only with people whose calls are in the totals', function (
     expect($decide())->toBe('own');
 });
 
-it('groups the heatmap in the order of its index, which spares MySQL a temporary table of the whole period', function (): void {
+it('groups heatmap rows in index order for the selected item page', function (): void {
+    valueHits(valueItem(['title' => 'Visible usage']), '2026-12-22', '', ['read_hits' => 1]);
     $statements = [];
     DB::listen(function (QueryExecuted $query) use (&$statements): void {
         $statements[] = str_replace(['`', '"'], '', $query->sql);
     });
     valueActivity(valuePerimeter());
 
-    expect(array_find($statements, fn (string $sql): bool => str_contains($sql, 'from brain_item_days') && str_contains($sql, 'group by')))->toEndWith('group by day, item_id');
+    $itemDays = array_find($statements, fn (string $sql): bool => str_ends_with($sql, 'group by day, item_id'));
+    expect($itemDays)->toContain('from brain_item_days', 'item_id in')
+        ->and(array_any($statements, fn (string $sql): bool => str_contains($sql, 'order by total desc, item_id asc limit 200')))->toBeTrue();
 });
 
 it('adds up what was served by area, item and section', function (): void {
@@ -304,6 +307,7 @@ it('adds up what was served by area, item and section', function (): void {
         ->and($activity['days'])->toBe(['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'])
         ->and([$area['area'], $area['total'], (array) $area['counts']])->toBe(['rules', 5, [4 => 2, 6 => 3]])
         ->and([$area['items'][0]['title'], $area['items'][0]['total'], $area['items'][0]['previous']])->toBe(['Refund handling', 5, 4])
+        ->and((array) $area['items'][0]['counts'])->toBe([4 => 2, 6 => 3])
         ->and($area['items'][0]['sections'][0]['heading'])->toBe('Refund window')
         ->and((array) $area['items'][0]['sections'][0]['counts'])->toBe([4 => 2, 6 => 1])
         ->and($activity['top_sections'])->toBe([[

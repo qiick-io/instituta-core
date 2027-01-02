@@ -2548,8 +2548,9 @@ final class IndexedContractService
         string $tableKey,
         ?array $filter = null,
         ?VaultVersion $snapshot = null,
+        ?string $cursor = null,
     ): ?array {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $tableKey, $filter): ?array {
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $tableKey, $filter, $cursor): ?array {
             $item = $this->findItem($perimeter, $id, $read);
             if ($item === null) {
                 $this->audit->recordRead('instituta_table', $perimeter, $apiKey, []);
@@ -2566,18 +2567,7 @@ final class IndexedContractService
                 return null;
             }
 
-            $rows = $table->loadMissing('rows')->rows->sortBy('position')->values();
-            if ($filter !== null && $filter !== []) {
-                $rows = $rows->filter(static function ($row) use ($filter): bool {
-                    foreach ($filter as $column => $expected) {
-                        if (($row->values[$column] ?? null) !== $expected) {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                })->values();
-            }
+            $page = app(BrainTablesService::class)->contractRows($table, $filter, $cursor);
 
             $this->audit->recordRead('instituta_table', $perimeter, $apiKey, [$item->id]);
 
@@ -2586,7 +2576,7 @@ final class IndexedContractService
                 'table_key' => $table->table_key,
                 'trust' => $this->trust($item),
                 'columns' => $table->columns,
-                'rows' => $rows->map(static fn ($row): array => $row->values)->all(),
+                ...$page,
                 'citation' => $item->citation(),
                 ...$this->freezeMeta($read->freeze),
             ];

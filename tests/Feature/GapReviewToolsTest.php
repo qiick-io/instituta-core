@@ -42,7 +42,6 @@ use App\Services\Authorization\DerivedContentPerimeterService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpGapReviewService;
 use App\Services\Mcp\McpOAuthConsentService;
-use App\Services\PersonalDataExportService;
 use App\Services\ProposalQueryService;
 use App\Services\ReviewCountsService;
 use App\Services\SessionPerimeterService;
@@ -60,6 +59,7 @@ use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Support\PersonalDataExportFixture;
 
 require_once __DIR__.'/../Support/gap-review-helpers.php';
 
@@ -707,7 +707,7 @@ it('audits success and refusal with the key, creator and tool, and never the tex
 it('exports the person’s results and removes a quote with its item', function (): void {
     $gapReport = openGap('Refund period');
     gapTool('instituta_gap_resolve', gapDraft($gapReport));
-    $export = json_encode(app(PersonalDataExportService::class)->export($this->owner, 'cli'), JSON_THROW_ON_ERROR);
+    $export = PersonalDataExportFixture::json($this->owner, 'cli');
     expect($export)->toContain('"gap_triages"', 'within 30 days of delivery');
 
     $this->terms->delete();

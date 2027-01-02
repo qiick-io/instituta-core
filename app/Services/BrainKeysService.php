@@ -38,36 +38,12 @@ final class BrainKeysService
      */
     public function listFor(User $user): array
     {
-        $principal = $this->sessions->personPrincipal($user);
-
-        if (! $principal instanceof Principal) {
+        $query = $this->ownerKeys($user);
+        if ($query === null) {
             return ['is_owner' => false, 'keys' => []];
         }
 
-        $ownerGrants = $this->grants->availableFor($principal)
-            ->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
-
-        if ($ownerGrants->isEmpty()) {
-            return ['is_owner' => false, 'keys' => []];
-        }
-
-        $principalIds = [$principal->id, ...$principal->ownedPrincipals()->pluck('id')->all()];
-
-        /** @var list<ApiKey> $keys */
-        $keys = ApiKey::query()->whereNull('oauth_client_id')
-            ->useWritePdo()
-            ->with('principal')
-            ->whereIn('owner_principal_id', $principalIds)
-            ->where(function (Builder $keys) use ($ownerGrants, $principal): void {
-                foreach ($ownerGrants as $grant) {
-                    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
-                    $eligible = app(BrainPerimeterQueryService::class)->restrict(ApiKey::query(), $perimeter, BrainResourceRegistryService::MANAGE)->select('api_keys.id');
-                    $keys->orWhereIn('api_keys.id', $eligible);
-                }
-            })
-            ->orderByDesc('created_at')
-            ->get()
-            ->all();
+        $keys = $query->with('principal')->orderByDesc('created_at')->get();
 
         $rows = [];
 
@@ -100,6 +76,35 @@ final class BrainKeysService
         }
 
         return ['is_owner' => true, 'keys' => $rows];
+    }
+
+    /** @return Builder<ApiKey>|null Null for a person without a current owner grant. */
+    public function ownerKeys(User $user): ?Builder
+    {
+        $principal = $this->sessions->personPrincipal($user);
+
+        if (! $principal instanceof Principal) {
+            return null;
+        }
+
+        $ownerGrants = $this->grants->availableFor($principal)
+            ->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
+
+        if ($ownerGrants->isEmpty()) {
+            return null;
+        }
+
+        return ApiKey::query()->whereNull('oauth_client_id')
+            ->useWritePdo()
+            ->where(fn (Builder $keys) => $keys->where('owner_principal_id', $principal->id)
+                ->orWhereIn('owner_principal_id', $principal->ownedPrincipals()->select('id')))
+            ->where(function (Builder $keys) use ($ownerGrants, $principal): void {
+                foreach ($ownerGrants as $grant) {
+                    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
+                    $eligible = app(BrainPerimeterQueryService::class)->restrict(ApiKey::query(), $perimeter, BrainResourceRegistryService::MANAGE)->select('api_keys.id');
+                    $keys->orWhereIn('api_keys.id', $eligible);
+                }
+            });
     }
 
     /**

@@ -136,6 +136,7 @@
         "noResults": "Nessun risultato.",
         "offline": "Offline",
         "online": "Online",
+        "showingCount": "Visualizzati {{shown}} di {{total}}",
         "pageRange": "{{from}}–{{to}} di {{total}}",
         "perPageOption_one": "{{count}} / pagina",
         "perPageOption_many": "{{count}} / pagina",

@@ -4,16 +4,22 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainHealthService;
 use App\Services\BrainMapService;
+use App\Services\GroupBrainScopesService;
+use App\Services\SessionPerimeterService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -143,6 +149,67 @@ it('counts only the items a guest grant can read', function (): void {
             ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
                 ->where('contentStats.items_count', 0)
                 ->where('areaCounts', [])));
+});
+
+it('counts only readable items in the selected client product and filters group areas', function (): void {
+    $organisation = Organisation::factory()->create();
+    $selectedProduct = Product::factory()->for(Company::factory()->client()->for($organisation))->create();
+    $otherProduct = Product::factory()->for(Company::factory()->client()->for($organisation))->create();
+    $sourceFor = fn (Product $product): Source => Source::factory()->create([
+        'organisation_id' => $organisation->id,
+        'company_id' => $product->company_id,
+        'product_id' => $product->id,
+        'scope_type' => ScopeTypeEnum::Product,
+    ]);
+    $selectedSource = $sourceFor($selectedProduct);
+    $otherSource = $sourceFor($otherProduct);
+    $itemFor = function (Source $source, string $area, array $attributes = []): Item {
+        $item = Item::factory()->for($source)->create([
+            'organisation_id' => $source->organisation_id,
+            'company_id' => $source->company_id,
+            'product_id' => $source->product_id,
+            'area' => $area,
+            ...$attributes,
+        ]);
+        ItemSection::factory()->for($item)->create();
+
+        return $item;
+    };
+    $overdue = ['review_date' => now()->subDay()];
+    $visible = $itemFor($selectedSource, 'client-playbooks', $overdue);
+    $itemFor($selectedSource, 'private-playbooks', [...$overdue, 'visibility' => VisibilityEnum::Restricted]);
+    $itemFor($otherSource, 'other-client', $overdue);
+    $itemFor($selectedSource, 'rules');
+
+    $owner = User::factory()->create();
+    $principal = Principal::factory()->for($organisation)->for($owner)->create();
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'role' => RoleEnum::Owner,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $this->actingAs($owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => ScopeTypeEnum::Product->value,
+        SessionPerimeterService::SESSION_SCOPE_ID => $selectedProduct->id,
+    ])->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('instituta.perimeter.scope_id', $selectedProduct->id)
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('contentStats.items_count', 2)
+                ->where('contentStats.sections_count', 2)
+                ->where('contentStats.areas_covered', 2)
+                ->where('areaCounts', [
+                    ['area' => 'client-playbooks', 'name' => null, 'count' => 1],
+                    ['area' => 'rules', 'name' => null, 'count' => 1],
+                ])
+                ->where('health.counts', [BrainHealthService::CODE_REVIEW_OVERDUE => 1])
+                ->where('health.issues.0.item', $visible->id)));
+
+    // Group area options use the organisation owner grant, including readable areas in other products.
+    expect(app(GroupBrainScopesService::class)->areasFor($owner))
+        ->toBe([...BrainMapService::AREAS, 'client-playbooks', 'other-client']);
 });
 
 it('ignores a principal of another user', function (): void {

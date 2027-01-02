@@ -38,10 +38,12 @@ use App\Services\ReviewDecisionSetService;
 use App\Services\SettingsRepositoryService;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Spatie\Permission\Models\Permission;
@@ -292,12 +294,23 @@ final readonly class McpAdminReadService
      */
     public function health(McpReviewActorData $actor, int $limit, ?string $cursor): array
     {
-        if ($cursor !== null && preg_match('/\A[1-9][0-9]{0,6}\z/', $cursor) !== 1) {
-            throw $this->invalidCursor();
+        $offset = 0;
+        if ($cursor !== null) {
+            try {
+                $position = json_decode(Crypt::decryptString($cursor), true);
+            } catch (DecryptException) {
+                throw $this->invalidCursor();
+            }
+
+            if (! is_array($position) || ($position[0] ?? null) !== 'health' || ($position[1] ?? null) !== $actor->key->id
+                || ! is_int($position[2] ?? null) || $position[2] < 1) {
+                throw $this->invalidCursor();
+            }
+
+            $offset = $position[2];
         }
 
-        $offset = (int) $cursor;
-        $report = $this->readNarrowest($actor, static fn (PerimeterData $perimeter): array => app(BrainHealthService::class)->check($perimeter));
+        $report = $this->readNarrowest($actor, static fn (PerimeterData $perimeter): array => app(BrainHealthService::class)->check($perimeter, $limit, $offset));
 
         return [
             'health' => [
@@ -315,10 +328,12 @@ final readonly class McpAdminReadService
                     'item_id' => $issue['item'],
                     'path' => $issue['item'] === null ? null : $issue['path'],
                     'suggested_fix' => $issue['suggested_fix'],
-                ], array_slice($report['issues'], $offset, $limit)),
+                ], $report['issues']),
                 'instance' => $this->permissions->isOwnerSuperAdmin($actor->person) ? $this->instanceStatus() : null,
             ],
-            'next_cursor' => count($report['issues']) > $offset + $limit ? (string) ($offset + $limit) : null,
+            'next_cursor' => $offset + $limit < $report['error_count'] + $report['warning_count']
+                ? Crypt::encryptString(json_encode(['health', $actor->key->id, $offset + $limit], JSON_THROW_ON_ERROR))
+                : null,
         ];
     }
 

@@ -29,6 +29,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'instituta:export-personal-data')]
 class InstitutaExportPersonalDataCommand extends Command
 {
+    private const int OUTPUT_CHUNK_BYTES = 65536;
+
     protected $signature = 'instituta:export-personal-data {user : The email or public id of the user}';
 
     protected $description = 'Export one user\'s personal data as JSON (GDPR access and portability)';
@@ -77,7 +79,23 @@ class InstitutaExportPersonalDataCommand extends Command
             return self::FAILURE;
         }
 
-        $this->output->writeln(json_encode($exports->export($user, 'cli', $actor), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+        $stream = $exports->export($user, 'cli', $actor);
+        try {
+            while (! feof($stream)) {
+                $chunk = fread($stream, self::OUTPUT_CHUNK_BYTES);
+                if ($chunk === false) {
+                    $this->components->error('Could not read the staged export.');
+
+                    return self::FAILURE;
+                }
+
+                $this->output->write($chunk, false, OutputInterface::OUTPUT_RAW);
+            }
+        } finally {
+            fclose($stream);
+        }
+
+        $this->output->newLine();
 
         return self::SUCCESS;
     }
