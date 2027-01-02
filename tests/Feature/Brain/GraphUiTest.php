@@ -24,7 +24,6 @@ use App\Models\User;
 use App\Services\BrainGraphService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
-use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -224,173 +223,6 @@ it('limits graph batches per session and across the user sessions', function ():
         ->getJson($url)->assertOk();
 });
 
-it('changes the graph revision when visible items or open proposals change', function (): void {
-    $seed = graphUiSeed();
-    $this->actingAs($seed['user']);
-    $url = route('graph.revision', ['scope' => $seed['org']->id]);
-
-    $revision = $this->getJson($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('revision');
-    $this->get(route('graph'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('revision', $revision));
-    expect($this->getJson($url)->json('revision'))->toBe($revision);
-
-    $this->travel(1)->minutes();
-    $seed['neighbour']->update(['title' => 'Renamed note']);
-    $afterEdit = $this->getJson($url)->json('revision');
-    expect($afterEdit)->not->toBe($revision);
-
-    Proposal::factory()->create([
-        'organisation_id' => $seed['org']->id,
-        'proposed_by_principal_id' => Principal::query()->where('user_id', $seed['user']->id)->value('id'),
-        'stable_key' => $seed['item']->stable_key,
-    ]);
-    $afterProposal = $this->getJson($url)->json('revision');
-    expect($afterProposal)->not->toBe($afterEdit);
-
-    $seed['neighbour']->delete();
-    expect($this->getJson($url)->json('revision'))->not->toBe($afterProposal);
-
-    $other = graphUiSeed();
-    $this->getJson(route('graph.revision', ['scope' => $other['org']->id]))->assertConflict();
-    $this->getJson(route('graph.revision'))->assertUnprocessable();
-});
-
-/**
- * The revision the browser would get for this user's session perimeter.
- *
- * @return Closure(): string
- */
-function graphRevisionReader(User $user, string $scopeId): Closure
-{
-    test()->withoutMiddleware(ThrottleRequests::class);
-
-    return function () use ($user, $scopeId): string {
-        return (string) test()->actingAs($user)->getJson(route('graph.revision', ['scope' => $scopeId]))
-            ->assertOk()->json('revision');
-    };
-}
-
-it('changes the graph revision for same-tick edits and link changes only inside the perimeter', function (): void {
-    $this->freezeSecond();
-    $seed = graphUiSeed();
-    $other = graphUiSeed();
-    $revision = graphRevisionReader($seed['user'], $seed['org']->id);
-    $start = $revision();
-
-    // Out of the perimeter: another organisation's edits, links and proposals leave it alone.
-    $other['item']->update(['title' => 'Elsewhere']);
-    ItemLink::factory()->create([
-        'from_item_id' => $other['neighbour']->id,
-        'to_item_id' => $other['item']->id,
-        'organisation_id' => $other['org']->id,
-        'target' => $other['item']->stable_key,
-        'relation' => 'related',
-    ]);
-    Proposal::factory()->create([
-        'organisation_id' => $other['org']->id,
-        'proposed_by_principal_id' => Principal::query()->where('user_id', $other['user']->id)->value('id'),
-        'stable_key' => $other['item']->stable_key,
-    ]);
-    expect($revision())->toBe($start);
-
-    // A historical change row with its own visibility is not an input at all.
-    ItemChange::query()->create([
-        'organisation_id' => $seed['org']->id,
-        'source_id' => $seed['item']->source_id,
-        'item_id' => $seed['neighbour']->id,
-        'kind' => ItemChangeKindEnum::Updated,
-        'stable_key' => $seed['neighbour']->stable_key,
-        'path' => $seed['neighbour']->path,
-        'title' => 'Earlier private title',
-        'area' => $seed['neighbour']->area,
-        'visibility' => VisibilityEnum::Restricted,
-        'status' => $seed['neighbour']->fresh()?->status,
-        'changed_at' => now(),
-    ]);
-    expect($revision())->toBe($start);
-
-    // Same second, same row timestamps: a content edit still moves the marker.
-    Item::query()->whereKey($seed['neighbour']->id)->toBase()->update(['content_hash' => str_repeat('a', 64)]);
-    $afterEdit = $revision();
-    expect($afterEdit)->not->toBe($start);
-
-    // A link between two existing items, added then re-pointed, without editing either item.
-    $third = Item::factory()->create([
-        'organisation_id' => $seed['org']->id,
-        'source_id' => $seed['item']->source_id,
-        'area' => 'notes',
-        'path' => 'notes/third.md',
-    ]);
-    $afterItem = $revision();
-    $link = ItemLink::factory()->create([
-        'from_item_id' => $seed['neighbour']->id,
-        'to_item_id' => null,
-        'organisation_id' => $seed['org']->id,
-        'target' => 'notes/third',
-        'relation' => 'related',
-    ]);
-    // Any link write moves the counter, even one that does not reach the graph yet.
-    $afterItem = $revision();
-    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $third->id]);
-    $afterLink = $revision();
-    expect($afterLink)->not->toBe($afterItem);
-    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $seed['item']->id]);
-    expect($revision())->not->toBe($afterLink);
-});
-
-it('binds the graph revision to the readable item set when only permissions change', function (): void {
-    $this->freezeSecond();
-    $seed = graphUiSeed();
-    $member = User::factory()->create();
-    createBrainGrant([
-        'principal_id' => Principal::factory()->create([
-            'organisation_id' => $seed['org']->id,
-            'user_id' => $member->id,
-            'type' => 'person',
-            'name' => $member->name,
-        ])->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => $seed['org']->id,
-        'role' => RoleEnum::Member,
-        'max_visibility' => VisibilityEnum::Internal,
-    ]);
-    $hidden = Item::factory()->create([
-        'organisation_id' => $seed['org']->id,
-        'source_id' => $seed['item']->source_id,
-        'area' => 'notes',
-        'path' => 'notes/hidden.md',
-        'visibility' => VisibilityEnum::Restricted,
-    ]);
-    $plain = Item::factory()->create([
-        'organisation_id' => $seed['org']->id,
-        'source_id' => $seed['item']->source_id,
-        'area' => 'notes',
-        'path' => 'notes/plain.md',
-        'visibility' => VisibilityEnum::Internal,
-    ]);
-    $revision = graphRevisionReader($member, $seed['org']->id);
-    $start = $revision();
-
-    // Swap which unlinked item the member may read: same count and timestamps, different membership.
-    Item::query()->whereKey($hidden->id)->toBase()->update(['visibility' => VisibilityEnum::Internal->value]);
-    Item::query()->whereKey($plain->id)->toBase()->update(['visibility' => VisibilityEnum::Restricted->value]);
-
-    expect($revision())->not->toBe($start);
-});
-
-it('shares the graph request budget between batches and revision checks', function (): void {
-    $seed = graphUiSeed();
-    $this->freezeSecond();
-    $scope = ['scope' => $seed['org']->id];
-    $this->actingAs($seed['user'])->withCookie(config()->string('session.cookie'), Str::random(40));
-
-    foreach (range(1, 5) as $attempt) {
-        $this->getJson(route($attempt % 2 === 0 ? 'graph.revision' : 'graph.batch', $scope))->assertOk();
-    }
-
-    $this->getJson(route('graph.revision', $scope))->assertTooManyRequests();
-    $this->getJson(route('graph.batch', $scope))->assertTooManyRequests();
-});
-
 it('caps distinct visible links and prioritises links to the focused item', function (): void {
     $seed = graphUiSeed();
     $items = Item::factory()->count(46)->sequence(fn (Sequence $sequence): array => ['path' => "notes/dense-{$sequence->index}.md"])
@@ -496,7 +328,6 @@ it('samples overview links in both directions across early and late areas', func
 it('requires authentication for the graph', function (): void {
     $this->get(route('graph'))->assertRedirect();
     $this->getJson(route('graph.batch', ['scope' => (string) Str::uuid7()]))->assertUnauthorized();
-    $this->getJson(route('graph.revision', ['scope' => (string) Str::uuid7()]))->assertUnauthorized();
 });
 
 it('previews an item for the graph card without leaving the page', function (): void {

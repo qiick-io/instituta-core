@@ -318,10 +318,9 @@ function countGraphRequests(AwaitableWebpage|PendingAwaitablePage $page): void
     $page->script(<<<'JS'
         () => {
             const fetchPage = window.fetch;
-            const counts = window.graphRequests = { batch: 0, revision: 0 };
+            const counts = window.graphRequests = { batch: 0 };
             window.fetch = (input, options) => {
                 if (typeof input === 'string' && input.startsWith('/graph/batch?')) counts.batch++;
-                if (typeof input === 'string' && input.startsWith('/graph/revision?')) counts.revision++;
                 return fetchPage(input, options);
             };
         }
@@ -336,27 +335,39 @@ it('shows the loaded brain again after leaving the graph and coming back', funct
 
     $page->click('header button[aria-label="Load the whole brain"]')
         ->assertPresent('canvas[data-node-count="203"]')
+        ->assertDontSee('Loaded at')
         ->assertScript('() => window.graphRequests.batch', 2)
         ->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
         ->assertPathIs('/dashboard')
         ->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertSee('Showing 203 of 203 items.')
+        ->assertSee('Loaded at')
         ->assertNotPresent('header button[aria-label="Load the whole brain"]')
-        ->assertScript('() => window.graphRequests.revision', 1)
-        ->assertScript('() => window.graphRequests.batch', 2)
-        ->assertNoJavaScriptErrors();
+        ->assertScript('() => window.graphRequests.batch', 2);
 
-    // A changed brain falls back to the overview with a hint instead of showing stale items.
-    $this->travel(1)->minutes();
-    $seed['far']->update(['title' => 'Gamma renamed']);
-    $page->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
-        ->assertPathIs('/dashboard')
-        ->click('a[data-sidebar="menu-button"][href="/graph"]')
-        ->assertSee('The brain changed since it was loaded here.')
-        ->assertSee('Area overview · 203 items')
+    // Refresh reads the brain again through the batch endpoint and drops the snapshot label.
+    $page->click('button:has-text("Refresh")')
+        ->assertScript('() => window.graphRequests.batch', 4)
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertDontSee('Loaded at')
+        ->assertNoJavaScriptErrors();
+});
+
+it('loads the overview fresh once the kept graph expires', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    countGraphRequests($page);
+    loadWholeGraph($page);
+
+    // Eleven minutes later in the browser's clock.
+    $page->script('() => { const now = Date.now; Date.now = () => now() + 11 * 60 * 1000; }');
+    revisitGraph($page)
         ->assertPresent('canvas[data-node-count="2"]')
+        ->assertSee('Area overview · 203 items')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertDontSee('Loaded at')
         ->assertScript('() => window.graphRequests.batch', 2)
         ->assertNoJavaScriptErrors();
 });
@@ -813,37 +824,6 @@ it('offers to save the view as an image', function (): void {
         ->assertNoJavaScriptErrors();
 });
 
-/** Answers or holds the graph revision check so a test can see what shows before it settles. */
-function controlGraphRevision(AwaitableWebpage|PendingAwaitablePage $page): void
-{
-    $page->script(<<<'JS'
-        () => {
-            const fetchPage = window.fetch;
-            const control = window.graphRevisionTest = { mode: 'real', checks: 0 };
-            window.fetch = async (input, options) => {
-                if (typeof input !== 'string' || !input.startsWith('/graph/revision?')) {
-                    return fetchPage(input, options);
-                }
-
-                control.checks++;
-                if (control.mode === 'fail') return new Response('{}', { status: 500 });
-                if (control.mode === 'network') throw new TypeError('Failed to fetch');
-                if (control.mode === 'other') return new Response('{"revision":"other"}', { status: 200 });
-                if (control.mode === 'conflict') return new Response('{}', { status: 409 });
-                if (control.mode === 'signedOut') return new Response('{}', { status: 401 });
-                if (control.mode === 'noPerimeter') return new Response('{}', { status: 404 });
-                if (control.mode === 'disabled') return new Response('{"revision":null}', { status: 200 });
-                if (control.mode === 'hold') {
-                    await new Promise(resolve => { control.release = resolve; });
-                    if (control.after === 'conflict') return new Response('{}', { status: 409 });
-                }
-
-                return fetchPage(input, options);
-            };
-        }
-        JS);
-}
-
 /** Leaves the graph and comes back through the sidebar, as an Inertia visit in the same document. */
 function revisitGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableWebpage|PendingAwaitablePage
 {
@@ -859,60 +839,11 @@ function loadWholeGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableW
         ->assertPresent('canvas[data-node-count="203"]');
 }
 
-it('shows the kept graph only after the revision check succeeds', function (): void {
-    $seed = largeGraphBrowserSeed();
-    $this->actingAs($seed['user']);
-    $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
-    loadWholeGraph($page);
-
-    // While the check runs, the server overview stays on screen.
-    $page->script('() => { window.graphRevisionTest.mode = "hold"; }');
-    revisitGraph($page)
-        ->assertScript('() => window.graphRevisionTest.checks', 1)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertSee('Area overview · 203 items');
-    $page->script('() => window.graphRevisionTest.release()');
-    $page->assertPresent('canvas[data-node-count="203"]');
-
-    // An unsuccessful or unreachable check keeps the overview and shows no outdated hint.
-    foreach (['fail', 'network'] as $mode) {
-        $page->script("() => { window.graphRevisionTest.mode = '{$mode}'; }");
-        revisitGraph($page)
-            ->assertPresent('canvas[data-node-count="2"]')
-            ->assertPresent('header button[aria-label="Load the whole brain"]')
-            ->assertDontSee('The brain changed since it was loaded here.');
-    }
-
-    // The graph is still kept, so a later successful check shows it again.
-    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
-    revisitGraph($page)->assertPresent('canvas[data-node-count="203"]')->assertNoJavaScriptErrors();
-});
-
-it('drops the kept graph when the revision endpoint reports a change', function (): void {
-    $seed = largeGraphBrowserSeed();
-    $this->actingAs($seed['user']);
-    $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
-    loadWholeGraph($page);
-
-    $page->script('() => { window.graphRevisionTest.mode = "other"; }');
-    revisitGraph($page)
-        ->assertSee('The brain changed since it was loaded here.')
-        ->assertPresent('canvas[data-node-count="2"]');
-
-    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
-    revisitGraph($page)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertNoJavaScriptErrors();
-});
-
 it('never replaces a focused view with the kept graph', function (): void {
     $seed = largeGraphBrowserSeed();
     $this->actingAs($seed['user']);
     $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
+    countGraphRequests($page);
     loadWholeGraph($page);
 
     // Back reloads private pages from the server, so reach the focused link by Inertia visits.
@@ -925,10 +856,10 @@ it('never replaces a focused view with the kept graph', function (): void {
         ->assertPresent('canvas[data-node-count="3"]')
         ->wait(0.5)
         ->assertPresent('canvas[data-node-count="3"]')
-        ->assertScript('() => window.graphRevisionTest.checks', 0)
+        ->assertDontSee('Loaded at')
         ->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="203"]')
-        ->assertScript('() => window.graphRevisionTest.checks', 1)
+        ->assertScript('() => window.graphRequests.batch', 2)
         ->assertNoJavaScriptErrors();
 });
 
@@ -1017,66 +948,6 @@ it('forgets the graph when the scope changes with a load in flight', function ()
         ->assertNoJavaScriptErrors();
 });
 
-it('forgets the kept graph when the revision check rejects the session or scope', function (string $mode): void {
-    $seed = largeGraphBrowserSeed();
-    $this->actingAs($seed['user']);
-    $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
-    loadWholeGraph($page);
-
-    $page->script("() => { window.graphRevisionTest.mode = '{$mode}'; }");
-    revisitGraph($page)
-        ->assertScript('() => window.graphRevisionTest.checks', 1)
-        ->assertPresent('canvas[data-node-count="2"]');
-
-    // No navigation happened in between: the rejection alone dropped the kept graph.
-    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
-    revisitGraph($page)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertScript('() => window.graphRevisionTest.checks', 1)
-        ->assertNoJavaScriptErrors();
-})->with(['scope changed' => 'conflict', 'signed out' => 'signedOut', 'no perimeter' => 'noPerimeter']);
-
-it('loads fresh without a hint when the server disables reuse', function (): void {
-    $seed = largeGraphBrowserSeed();
-    $this->actingAs($seed['user']);
-    $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
-    loadWholeGraph($page);
-
-    $page->script('() => { window.graphRevisionTest.mode = "disabled"; }');
-    revisitGraph($page)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertDontSee('The brain changed since it was loaded here.');
-
-    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
-    revisitGraph($page)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertScript('() => window.graphRevisionTest.checks', 1)
-        ->assertNoJavaScriptErrors();
-});
-
-it('stops a load started during the check when the check rejects access', function (): void {
-    $seed = largeGraphBrowserSeed();
-    $this->actingAs($seed['user']);
-    $page = visit(route('graph', absolute: false))->inLightMode();
-    controlGraphRevision($page);
-    loadWholeGraph($page);
-
-    $page->script('() => { Object.assign(window.graphRevisionTest, { mode: "hold", after: "conflict" }); }');
-    revisitGraph($page)->assertPresent('canvas[data-node-count="2"]');
-    pauseSecondGraphBatch($page);
-    $page->click('header button[aria-label="Load the whole brain"]')
-        ->assertPresent('html[data-graph-batch-held]');
-    $page->script('() => window.graphRevisionTest.release()');
-
-    $page->assertScript('() => window.graphBatchTest.aborted', 1)
-        ->assertPresent('canvas[data-node-count="2"]')
-        ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertNoJavaScriptErrors();
-});
-
 it('drops the streamed graph when a batch rejects the session or scope', function (int $status): void {
     $seed = largeGraphBrowserSeed();
     $this->actingAs($seed['user']);
@@ -1106,4 +977,4 @@ it('drops the streamed graph when a batch rejects the session or scope', functio
         ->assertPresent('canvas[data-node-count="2"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
         ->assertNoJavaScriptErrors();
-})->with(['scope changed' => 409, 'signed out' => 401]);
+})->with(['scope changed' => 409, 'signed out' => 401, 'no perimeter' => 404, 'access withdrawn' => 403]);

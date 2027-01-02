@@ -1,6 +1,8 @@
+import { usePage } from '@inertiajs/react';
 import { LoaderCircle, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { formatDateTime } from '@/lib/format';
 
 type Props = {
     totalCount: number;
@@ -66,5 +68,43 @@ export function GraphLoadControls({
                 {isLoading ? progress : null}
             </span>
         </>
+    );
+}
+
+type SnapshotProps = {
+    loadedAt: number;
+    isLoading: boolean;
+    onRefresh: () => void;
+};
+
+/** A graph kept in memory says when it was loaded, so it never passes for live data. */
+export function GraphSnapshotNotice({
+    loadedAt,
+    isLoading,
+    onRefresh,
+}: SnapshotProps) {
+    const { t } = useTranslation();
+    const { auth } = usePage().props;
+    const time = formatDateTime(
+        loadedAt,
+        { hour: '2-digit', minute: '2-digit' },
+        undefined,
+        auth.user?.timezone,
+    );
+
+    return (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            {t('brain.graph.loadedAt', { time })}
+            <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0"
+                disabled={isLoading}
+                onClick={onRefresh}
+            >
+                {t('brain.graph.refresh')}
+            </Button>
+        </p>
     );
 }

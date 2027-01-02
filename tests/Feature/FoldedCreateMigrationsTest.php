@@ -58,7 +58,6 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_31_100000_add_reason_to_agent_lesson_outcomes.php',
         '2026_12_31_180000_add_count_pending_to_agent_lesson_deliveries.php',
         '2027_01_01_090000_add_lesson_revision_to_item_sections.php',
-        '2027_01_02_090000_add_graph_revisions_to_organisations.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

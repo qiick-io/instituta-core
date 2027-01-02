@@ -1,18 +1,17 @@
 import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     BrainGraphEdgeInput,
     BrainGraphNodeInput,
 } from '@/lib/brain-force-layout';
 import {
     clearGraph,
-    discardGraph,
     graphGeneration,
     readGraph,
     saveGraph,
     type StoredGraph,
 } from '@/lib/graph-session-store';
-import { batch as graphBatch, revision as graphRevision } from '@/routes/graph';
+import { batch as graphBatch } from '@/routes/graph';
 
 export type GraphBatch = {
     nodes: BrainGraphNodeInput[];
@@ -32,9 +31,6 @@ const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
 function isSessionRejection(status: number): boolean {
     return [401, 403, 404, 409].includes(status);
 }
-
-/** Abort reason that tells a running stream to drop its batches instead of keeping them. */
-const SESSION_REJECTED = 'graph-session-rejected';
 
 const EMPTY_BATCH: GraphBatch = {
     nodes: [],
@@ -111,7 +107,10 @@ function mergeBatches(first: GraphBatch, second: GraphBatch): GraphBatch {
 
 type LoadState = {
     initial: GraphBatch;
-    revision: string | null;
+    /** Epoch milliseconds when the load began. */
+    loadedAt: number;
+    /** Shown from the session's memory rather than loaded on this visit. */
+    isRestored: boolean;
     streamed: GraphBatch;
     displayed: GraphBatch;
     isLoading: boolean;
@@ -129,7 +128,8 @@ function restoredState(
 
     return {
         initial,
-        revision: entry.revision,
+        loadedAt: entry.loadedAt,
+        isRestored: true,
         streamed: entry.streamed,
         displayed:
             entry.hasFinished || !hasInitialSelection
@@ -144,15 +144,14 @@ function restoredState(
 type GraphSession = {
     /** From graphStoreKey(); null keeps nothing. */
     key: string | null;
-    /** The brain revision when the page was rendered. */
-    revision: string | null;
-    /** Filtered views show their own server selection instead of the kept stream. */
+    /** Filtered and focused views show their own server selection instead of the kept stream. */
     canRestore: boolean;
 };
 
 /**
  * Keeps one live background request, preserving completed batches on Stop or Retry.
- * The loaded stream is kept in memory for the session and shown again once its revision is confirmed.
+ * The loaded stream stays in memory for a short time, so returning to the page shows that
+ * snapshot with the time it was loaded; Refresh reads it again.
  */
 export function useProgressiveGraph(
     initial: GraphBatch,
@@ -161,11 +160,24 @@ export function useProgressiveGraph(
     session: GraphSession,
 ) {
     const [state, setState] = useState<LoadState | null>(null);
-    const [isOutdated, setIsOutdated] = useState(false);
+    // The page batch whose kept snapshot was dropped, so it is not shown again.
+    const [dropped, setDropped] = useState<GraphBatch | null>(null);
     const active = useRef<AbortController | null>(null);
     const retryAt = useRef(0);
-    const { key, revision, canRestore } = session;
-    const stream = state?.initial === initial ? state : null;
+    const { key, canRestore } = session;
+    const restored = useMemo(() => {
+        const entry = canRestore ? readGraph(key) : null;
+
+        return entry === null
+            ? null
+            : restoredState(initial, isWholeBrainBatch, entry);
+    }, [initial, isWholeBrainBatch, key, canRestore]);
+    const stream =
+        state?.initial === initial
+            ? state
+            : dropped === initial
+              ? null
+              : restored;
 
     const stop = useCallback((): void => active.current?.abort(), []);
 
@@ -182,81 +194,23 @@ export function useProgressiveGraph(
         };
     }, [initial, stop]);
 
-    // The server batch stays on screen until the server confirms the kept graph is current.
-    useEffect(() => {
-        const entry = canRestore ? readGraph(key) : null;
-        if (entry === null || scopeId === null) {
+    /** Drops the snapshot and loads the brain again through the batch endpoint. */
+    function refresh(): void {
+        if (active.current !== null) {
             return;
         }
 
-        // The server disabled reuse, for example above the item limit: load fresh without a hint.
-        if (revision === null) {
-            discardGraph(entry);
+        clearGraph();
+        setDropped(initial);
+        void start(true);
+    }
 
-            return;
-        }
-
-        if (entry.revision !== revision) {
-            discardGraph(entry);
-            setIsOutdated(true);
-
-            return;
-        }
-
-        const controller = new AbortController();
-        const since = graphGeneration();
-        // Never replace a stream the user started while the check was running.
-        const adopt = (current: LoadState | null): LoadState =>
-            current?.initial === initial
-                ? current
-                : restoredState(initial, isWholeBrainBatch, entry);
-
-        fetch(graphRevision.url({ query: { scope: scopeId } }), {
-            signal: controller.signal,
-            headers: { Accept: 'application/json' },
-        })
-            .then(async (response) => {
-                if (isSessionRejection(response.status)) {
-                    active.current?.abort(SESSION_REJECTED);
-                    clearGraph();
-                    setState(null);
-
-                    return;
-                }
-
-                if (!response.ok) {
-                    return;
-                }
-
-                const current = (await response.json()) as {
-                    revision?: unknown;
-                };
-                const isStillKept =
-                    graphGeneration() === since && readGraph(key) === entry;
-                if (!isStillKept || controller.signal.aborted) {
-                    return;
-                }
-
-                if (current.revision === null) {
-                    discardGraph(entry);
-                } else if (current.revision === entry.revision) {
-                    setState(adopt);
-                } else {
-                    discardGraph(entry);
-                    setIsOutdated(active.current === null);
-                }
-            })
-            // A failed check keeps the server batch; the kept graph is never shown unconfirmed.
-            .catch(() => undefined);
-
-        return () => controller.abort();
-    }, [initial, isWholeBrainBatch, key, revision, canRestore, scopeId]);
-
-    async function start(): Promise<void> {
+    async function start(isFresh = false): Promise<void> {
+        const current = isFresh ? null : stream;
         if (
             active.current !== null ||
             scopeId === null ||
-            stream?.hasFinished
+            current?.hasFinished
         ) {
             return;
         }
@@ -264,12 +218,12 @@ export function useProgressiveGraph(
         const controller = new AbortController();
         active.current = controller;
         const { signal } = controller;
-        // Without a revision the server does not allow reuse, so nothing is kept.
-        const loadRevision = stream?.revision ?? revision;
+        const loadedAt = current?.loadedAt ?? Date.now();
+        const isRestored = current?.isRestored ?? false;
         const since = graphGeneration();
         let streamed =
-            stream?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
-        let displayed = stream?.displayed ?? initial;
+            current?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
+        let displayed = current?.displayed ?? initial;
         const hasInitialSelection =
             !isWholeBrainBatch && initial.nodes.length > 0;
         let hasFinished = false;
@@ -277,16 +231,14 @@ export function useProgressiveGraph(
         let isRejected = false;
 
         function publish(isLoading: boolean): void {
-            if (key !== null && loadRevision !== null) {
-                saveGraph(
-                    { key, revision: loadRevision, streamed, hasFinished },
-                    since,
-                );
+            if (key !== null) {
+                saveGraph({ key, loadedAt, streamed, hasFinished }, since);
             }
 
             setState({
                 initial,
-                revision: loadRevision,
+                loadedAt,
+                isRestored,
                 streamed,
                 displayed,
                 isLoading,
@@ -295,7 +247,6 @@ export function useProgressiveGraph(
             });
         }
 
-        setIsOutdated(false);
         publish(true);
 
         try {
@@ -346,10 +297,11 @@ export function useProgressiveGraph(
             hasFailed = !signal.aborted;
         } finally {
             active.current = null;
-            if (isRejected || signal.reason === SESSION_REJECTED) {
+            if (isRejected) {
                 // Drop what this session streamed instead of keeping it on screen or in memory.
                 clearGraph();
                 setState(null);
+                setDropped(initial);
             } else {
                 publish(false);
             }
@@ -365,8 +317,10 @@ export function useProgressiveGraph(
             stream?.hasFinished ??
             (isWholeBrainBatch && initial.nextCursor === null),
         hasFailed: stream?.hasFailed ?? false,
-        isOutdated,
-        start,
+        /** When a snapshot from the session's memory is shown, the time it was loaded. */
+        restoredAt: stream?.isRestored ? stream.loadedAt : null,
+        start: () => start(),
+        refresh,
         stop,
     };
 }

@@ -25,7 +25,6 @@ use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphBatchController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
-use App\Http\Controllers\Brain\GraphRevisionController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
 use App\Http\Controllers\Brain\MarkdownPreviewController;
 use App\Http\Controllers\Brain\MoveSourceController;
@@ -133,9 +132,6 @@ Route::middleware(['auth', 'verified'])->whereUuid([
     Route::get('graph/batch', GraphBatchController::class)
         ->middleware('throttle:graph-batch')
         ->name('graph.batch');
-    Route::get('graph/revision', GraphRevisionController::class)
-        ->middleware('throttle:graph-batch')
-        ->name('graph.revision');
     Route::get('graph/preview/{item}', GraphPreviewController::class)
         ->where('item', '.*')
         ->name('graph.preview');

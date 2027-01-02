@@ -14,7 +14,10 @@ import {
     FirstSourceSyncStatus,
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
-import { GraphLoadControls } from '@/components/brain/graph-load-controls';
+import {
+    GraphLoadControls,
+    GraphSnapshotNotice,
+} from '@/components/brain/graph-load-controls';
 import { GraphScene } from '@/components/brain/graph-scene';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
@@ -47,7 +50,6 @@ type Props = {
     isWholeBrainBatch: boolean;
     areaCounts: Record<string, number>;
     scopeId: string | null;
-    revision: string | null;
     collectionQuery: {
         search: string;
         areas: string[];
@@ -72,7 +74,6 @@ const GRAPH_CONTENT_PROPS = [
     'collectionQuery',
     'focus',
     'view',
-    'revision',
 ];
 
 /** Saves the current graph view in its shareable URL without refetching items. */
@@ -162,7 +163,6 @@ export default function BrainGraph({
     overviewEdges,
     isWholeBrainBatch,
     scopeId,
-    revision,
     collectionQuery,
     focus,
     view,
@@ -178,7 +178,6 @@ export default function BrainGraph({
     const [colourBy, setColourBy] = useState(view.colour);
     const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch, {
         key: graphStoreKey(auth.user?.id, instituta.perimeter),
-        revision,
         // Focused links and filters keep their own server selection.
         canRestore:
             focus === null &&
@@ -304,7 +303,7 @@ export default function BrainGraph({
                     ) : undefined
                 }
                 subheader={
-                    firstSync || stream.hasFailed || stream.isOutdated ? (
+                    firstSync || stream.hasFailed || stream.restoredAt ? (
                         <>
                             {firstSync ? (
                                 <FirstSourceSyncStatus
@@ -313,13 +312,12 @@ export default function BrainGraph({
                                     contentProps={GRAPH_CONTENT_PROPS}
                                 />
                             ) : null}
-                            {stream.isOutdated ? (
-                                <p
-                                    role="status"
-                                    className="text-sm text-muted-foreground"
-                                >
-                                    {t('brain.graph.brainUpdated')}
-                                </p>
+                            {stream.restoredAt ? (
+                                <GraphSnapshotNotice
+                                    loadedAt={stream.restoredAt}
+                                    isLoading={stream.isLoading}
+                                    onRefresh={stream.refresh}
+                                />
                             ) : null}
                             {stream.hasFailed ? (
                                 <p

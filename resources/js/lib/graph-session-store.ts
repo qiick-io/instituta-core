@@ -3,16 +3,21 @@ import { router } from '@inertiajs/react';
 import type { GraphBatch } from '@/hooks/use-progressive-graph';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
+/** A kept graph is a snapshot, not live data, so it expires quickly. */
+export const GRAPH_KEEP_MILLISECONDS = 10 * 60 * 1_000;
+
 export type StoredGraph = {
     key: string;
-    revision: string;
+    /** Epoch milliseconds when the load began; shown as "Loaded at" and used for expiry. */
+    loadedAt: number;
     streamed: GraphBatch;
     hasFinished: boolean;
 };
 
 /**
  * Memory only, never storage: a shared browser must not keep one person's brain after sign-out,
- * and a full reload starts again from the overview.
+ * and a full reload starts again from the overview. No server marker exists, so every refresh
+ * or continued load reads through the perimeter-checked batch endpoint.
  */
 let stored: StoredGraph | null = null;
 /** Bumped on every invalidation, so a stream started before it can no longer save. */
@@ -40,21 +45,28 @@ export function graphGeneration(): number {
     return generation;
 }
 
-export function readGraph(key: string | null): StoredGraph | null {
-    return key !== null && stored?.key === key ? stored : null;
+/** The kept graph for this key, unless it expired. */
+export function readGraph(
+    key: string | null,
+    now = Date.now(),
+): StoredGraph | null {
+    if (key === null || stored?.key !== key) {
+        return null;
+    }
+
+    if (now - stored.loadedAt >= GRAPH_KEEP_MILLISECONDS) {
+        clearGraph();
+
+        return null;
+    }
+
+    return stored;
 }
 
 /** Ignored when the store was invalidated after the caller read graphGeneration(). */
 export function saveGraph(entry: StoredGraph, since: number): void {
     if (since === generation) {
         stored = entry;
-    }
-}
-
-/** Drops a revision that turned out stale, unless a newer graph replaced it meanwhile. */
-export function discardGraph(entry: StoredGraph): void {
-    if (stored === entry) {
-        stored = null;
     }
 }
 
@@ -81,3 +93,9 @@ export function forgetOnSessionChange(page: Page): void {
 // redirecting back, so successful visits are watched too.
 router.on('navigate', (event) => forgetOnSessionChange(event.detail.page));
 router.on('success', (event) => forgetOnSessionChange(event.detail.page));
+// Any write this user makes in the session can change the brain, so the snapshot goes.
+router.on('before', (event) => {
+    if (event.detail.visit.method !== 'get') {
+        clearGraph();
+    }
+});

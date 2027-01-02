@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import type { GraphBatch } from '@/hooks/use-progressive-graph';
 import {
     clearGraph,
-    discardGraph,
     forgetOnSessionChange,
+    GRAPH_KEEP_MILLISECONDS,
     graphGeneration,
     graphStoreKey,
     readGraph,
@@ -12,8 +12,18 @@ import {
 } from '@/lib/graph-session-store';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
+const listeners = vi.hoisted(
+    () => new Map<string, (event: { detail: unknown }) => void>(),
+);
+
 vi.mock('@inertiajs/react', () => ({
-    router: { on: () => () => undefined },
+    router: {
+        on: (name: string, listener: (event: { detail: unknown }) => void) => {
+            listeners.set(name, listener);
+
+            return () => undefined;
+        },
+    },
 }));
 
 const perimeter = {
@@ -38,11 +48,11 @@ function page(userId: string | null, next = perimeter): Page {
     } as unknown as Page;
 }
 
-function save(): string {
+function save(loadedAt = Date.now()): string {
     const key = graphStoreKey('user-a', perimeter) as string;
     forgetOnSessionChange(page('user-a'));
     saveGraph(
-        { key, revision: 'r1', streamed: batch, hasFinished: false },
+        { key, loadedAt, streamed: batch, hasFinished: false },
         graphGeneration(),
     );
 
@@ -71,35 +81,35 @@ describe('graph session store', () => {
         expect(readGraph(key)).toBeNull();
     });
 
+    it('expires the graph after the keep time', () => {
+        const loadedAt = Date.now();
+        const key = save(loadedAt);
+
+        expect(
+            readGraph(key, loadedAt + GRAPH_KEEP_MILLISECONDS - 1),
+        ).not.toBeNull();
+        expect(readGraph(key, loadedAt + GRAPH_KEEP_MILLISECONDS)).toBeNull();
+        expect(readGraph(key, loadedAt)).toBeNull();
+    });
+
+    it('forgets the graph on any write visit but not on reads', () => {
+        const key = save();
+        const before = listeners.get('before');
+
+        before?.({ detail: { visit: { method: 'get' } } });
+        expect(readGraph(key)).not.toBeNull();
+        before?.({ detail: { visit: { method: 'post' } } });
+        expect(readGraph(key)).toBeNull();
+    });
+
     it('ignores saves from a stream started before an invalidation', () => {
         const key = save();
         const since = graphGeneration();
         clearGraph();
         saveGraph(
-            { key, revision: 'r1', streamed: batch, hasFinished: true },
+            { key, loadedAt: Date.now(), streamed: batch, hasFinished: true },
             since,
         );
         expect(readGraph(key)).toBeNull();
-
-        // A change of identity also invalidates a stream saved later under the old key.
-        forgetOnSessionChange(page('user-a'));
-        const before = graphGeneration();
-        forgetOnSessionChange(page('user-b'));
-        saveGraph(
-            { key, revision: 'r1', streamed: batch, hasFinished: true },
-            before,
-        );
-        expect(readGraph(key)).toBeNull();
-    });
-
-    it('discards only the stale entry it checked', () => {
-        const key = save();
-        const stale = readGraph(key);
-        saveGraph(
-            { key, revision: 'r2', streamed: batch, hasFinished: true },
-            graphGeneration(),
-        );
-        discardGraph(stale!);
-        expect(readGraph(key)?.revision).toBe('r2');
     });
 });

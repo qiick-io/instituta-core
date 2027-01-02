@@ -10,7 +10,6 @@ use App\Http\Controllers\Controller;
 use App\Services\BrainAreaService;
 use App\Services\BrainGraphService;
 use App\Services\BrainSourcesService;
-use App\Services\GraphRevisionService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -30,7 +29,6 @@ final class GraphController extends Controller
         private readonly BrainGraphService $graph,
         private readonly BrainSourcesService $sources,
         private readonly BrainAreaService $areaNames,
-        private readonly GraphRevisionService $revisions,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -81,8 +79,6 @@ final class GraphController extends Controller
                 : $this->areaNames->names($perimeter, array_keys($readAreaCounts()))),
             'collectionQuery' => ['search' => $search, 'areas' => $areas, 'focus' => $focus, 'review' => $review],
             'scopeId' => $perimeter?->scopeId,
-            'revision' => fn (): ?string => $perimeter === null ? null
-                : $this->revisions->revision($perimeter, array_sum($readAreaCounts())),
             'hasPerimeter' => $perimeter !== null,
             'hasSources' => $this->sources->hasSources($perimeter),
             'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),
