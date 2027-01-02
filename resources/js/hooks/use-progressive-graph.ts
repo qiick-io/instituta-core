@@ -360,6 +360,8 @@ export function useProgressiveGraph(
         hasFailed: stream?.hasFailed ?? false,
         /** When a snapshot from the session's memory is shown, the time it was loaded. */
         restoredAt,
+        /** When the streamed brain began loading, or null before any stream. */
+        loadedAt: stream?.loadedAt ?? null,
         start: () => start(),
         refresh,
         stop,

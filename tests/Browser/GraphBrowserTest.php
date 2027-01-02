@@ -190,17 +190,17 @@ it('opens an area and finds a result past the first batch', function (): void {
     $this->actingAs($seed['user']);
 
     visit(route('graph', absolute: false))->inLightMode()
-        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertPresent('canvas[data-node-count="2"]')
         ->click('button:has-text("Notes")')
         ->assertQueryStringHas('area', 'notes')
         ->assertPresent('canvas[data-node-count="200"]')
-        ->assertSee('Showing 200 of 203 items.')
+        ->assertPresent('header button[title="Load the whole brain. Showing 200 of 203 items."]')
         ->fill('[placeholder="Find an item…"]', 'Unique distant result')
         ->assertQueryStringHas('search', 'Unique distant result')
         ->assertPresent('canvas[data-node-count="1"]')
         ->assertSee('Unique distant result')
-        ->assertSee('Showing 1 of 203 items.')
+        ->assertPresent('header button[title="Load the whole brain. Showing 1 of 203 items."]')
         ->assertQueryStringMissing('page')
         ->assertNoJavaScriptErrors();
 });
@@ -220,8 +220,8 @@ it('paints each graph batch while loading and keeps requests sequential', functi
     $page->script('() => window.graphBatchTest.release()');
 
     $page->assertPresent('canvas[data-node-count="203"]')
-        ->assertSee('Showing 203 of 203 items.')
-        ->assertNotPresent('header [role="status"]')
+        ->assertPresent('header button[aria-label^="203 items · "]')
+        ->assertSeeIn('header [role="status"]', '203 items · ')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->assertQueryStringMissing('page')
         ->assertNoJavaScriptErrors();
@@ -238,10 +238,10 @@ it('stops the current graph request and resumes from the saved cursor', function
         ->click('header button[aria-busy="true"]')
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertPresent('canvas[data-node-count="200"]')
-        ->assertSee('Showing 200 of 203 items.')
+        ->assertPresent('header button[aria-label="Continue loading (200 of 203)"]')
         ->assertScript('() => document.querySelector(\'header [role="status"]\').textContent', '')
         ->assertScript('() => window.graphBatchTest.requests', 2)
-        ->click('Continue loading')
+        ->click('header button[aria-label^="Continue loading"]')
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertScript('() => window.graphBatchTest.requests', 3)
         ->assertScript('() => window.graphBatchTest.maxActive', 1)
@@ -255,7 +255,7 @@ it('keeps graph actions and progress in the header without covering the canvas',
     $page->resize($width, 800);
     pauseSecondGraphBatch($page);
 
-    $page->assertSeeIn('[data-slot="page-header"]', 'Area overview · 203 items')
+    $page->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertScript(<<<'JS'
             () => {
                 const load = document.querySelector('header button[aria-label="Load the whole brain"]');
@@ -277,7 +277,7 @@ it('keeps graph actions and progress in the header without covering the canvas',
             }
             JS)
         ->click('header button[aria-busy="true"]')
-        ->assertPresent('header button[aria-label="Continue loading"]');
+        ->assertPresent('header button[aria-label="Continue loading (200 of 203)"]');
 })->with(['desktop' => 1440, 'phone' => 390]);
 
 it('turns the load button into the progress and stop control', function (): void {
@@ -307,9 +307,40 @@ it('turns the load button into the progress and stop control', function (): void
     $page->script('() => document.querySelector(\'header button[aria-busy="true"]\').focus()');
     $page->keys('header button[aria-busy="true"]', 'Enter')
         ->assertScript('() => window.graphBatchTest.aborted', 1)
-        ->assertPresent('header button[aria-label="Continue loading"]:not([aria-busy])')
-        ->assertSeeIn('header button[aria-label="Continue loading"]', 'Continue loading')
+        ->assertPresent('header button[aria-label="Continue loading (200 of 203)"]:not([aria-busy])')
+        ->assertSeeIn('header button[aria-label="Continue loading (200 of 203)"]', 'Continue loading')
         ->assertNotPresent('[data-slot="graph-load-progress"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('turns the load button into the item count and load time that refreshes', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    countGraphRequests($page);
+
+    // The counts live in the button, not in lines above the graph.
+    $page->assertDontSee('Area overview · 203 items');
+    loadWholeGraph($page)
+        ->assertDontSee('Showing 203 of 203 items.')
+        ->assertSeeIn('header [role="status"][aria-live="polite"]', '203 items · ')
+        ->assertScript(<<<'JS'
+            () => {
+                const button = document.querySelector('header button[aria-label^="203 items · "]');
+                const text = button.textContent.trim();
+                const time = text.replace('203 items · ', '');
+                return /^\d{1,2}:\d{2}/.test(time)
+                    && button.getAttribute('aria-label') === `${text}, loaded at ${time}, refresh`
+                    && button.title === `Loaded at ${time}, click to refresh`;
+            }
+            JS)
+        ->assertNoAccessibilityIssues(1);
+
+    // Keyboard activation refreshes like a click.
+    $page->script('() => document.querySelector(\'header button[aria-label^="203 items · "]\').focus()');
+    $page->keys('header button[aria-label^="203 items · "]', 'Enter')
+        ->assertScript('() => window.graphRequests.batch', 4)
+        ->assertPresent('header button[aria-label^="203 items · "]')
         ->assertNoJavaScriptErrors();
 });
 
@@ -339,22 +370,22 @@ it('shows the loaded brain again after leaving the graph and coming back', funct
 
     $page->click('header button[aria-label="Load the whole brain"]')
         ->assertPresent('canvas[data-node-count="203"]')
-        ->assertDontSee('Loaded at')
+        ->assertPresent('header button[aria-label^="203 items · "]')
         ->assertScript('() => window.graphRequests.batch', 2)
         ->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
         ->assertPathIs('/dashboard')
         ->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="203"]')
-        ->assertSee('Showing 203 of 203 items.')
-        ->assertSee('Loaded at')
+        ->assertPresent('header button[aria-label^="203 items · "]')
+        ->assertPresent('header button[title^="Loaded at"]')
         ->assertNotPresent('header button[aria-label="Load the whole brain"]')
         ->assertScript('() => window.graphRequests.batch', 2);
 
-    // Refresh reads the brain again through the batch endpoint and drops the snapshot label.
-    $page->click('button:has-text("Refresh")')
+    // Refresh reads the brain again through the batch endpoint and shows the new load time.
+    $page->click('header button[title^="Loaded at"]')
         ->assertScript('() => window.graphRequests.batch', 4)
         ->assertPresent('canvas[data-node-count="203"]')
-        ->assertDontSee('Loaded at')
+        ->assertPresent('header button[aria-label^="203 items · "]')
         ->assertNoJavaScriptErrors();
 });
 
@@ -369,9 +400,9 @@ it('loads the overview fresh once the kept graph expires', function (): void {
     $page->script('() => { const now = Date.now; Date.now = () => now() + 11 * 60 * 1000; }');
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="2"]')
-        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertDontSee('Loaded at')
+        ->assertNotPresent('header button[title^="Loaded at"]')
         ->assertScript('() => window.graphRequests.batch', 2)
         ->assertNoJavaScriptErrors();
 });
@@ -389,8 +420,8 @@ it('keeps a stopped load and its cursor across navigation', function (): void {
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="200"]')
-        ->assertSee('Showing 200 of 203 items.')
-        ->click('header button[aria-label="Continue loading"]')
+        ->assertPresent('header button[aria-label="Continue loading (200 of 203)"]')
+        ->click('header button[aria-label="Continue loading (200 of 203)"]')
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertScript('() => window.graphBatchTest.requests', 3)
         ->assertNoJavaScriptErrors();
@@ -687,9 +718,9 @@ it('retries the same graph batch after Retry-After', function (bool $shouldStop)
 
     if ($shouldStop) {
         $page->click('header button[aria-busy="true"]')
-            ->assertSee('Showing 200 of 203 items.')
+            ->assertPresent('header button[aria-label="Continue loading (200 of 203)"]')
             ->assertScript('() => window.graphThrottleTest.length', 2)
-            ->click('Continue loading');
+            ->click('header button[aria-label^="Continue loading"]');
     }
 
     $page->assertPresent('canvas[data-node-count="203"]')
@@ -893,7 +924,7 @@ it('shows a kept graph at its settled places and camera without the seed spiral'
     $page->script('() => { window.graphFrames.length = 0; window.graphFrames.push([]); }');
     $page->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]')
-        ->assertSee('Loaded at')
+        ->assertPresent('header button[title^="Loaded at"]')
         ->wait(1.5);
 
     $restored = $page->script('() => window.graphFrames.filter((frame) => frame.length > 0).map((frame) => JSON.stringify(frame))');
@@ -920,7 +951,7 @@ it('never replaces a focused view with the kept graph', function (): void {
         ->assertPresent('canvas[data-node-count="3"]')
         ->wait(0.5)
         ->assertPresent('canvas[data-node-count="3"]')
-        ->assertDontSee('Loaded at')
+        ->assertNotPresent('header button[title^="Loaded at"]')
         ->click('a[data-sidebar="menu-button"][href="/graph"]')
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertScript('() => window.graphRequests.batch', 2)
@@ -966,7 +997,7 @@ it('forgets the graph when signing out with a load in flight', function (): void
         ->click('[data-test="logout-button"]');
 
     signInAgainForGraphSessionTest($page, $seed['user'])
-        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertPresent('canvas[data-node-count="2"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
         ->assertNoJavaScriptErrors();
@@ -1033,9 +1064,9 @@ it('drops the streamed graph when a batch rejects the session or scope', functio
     $page->click('header button[aria-label="Load the whole brain"]')
         ->assertScript('() => window.graphRejectTest.batches', 2)
         ->assertPresent('canvas[data-node-count="2"]')
-        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertNotPresent('header button[aria-label="Continue loading"]');
+        ->assertNotPresent('header button[aria-label^="Continue loading"]');
 
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="2"]')
@@ -1053,10 +1084,10 @@ it('drops a snapshot on screen when it expires while the page stays open', funct
     $page->script('() => { const now = Date.now; Date.now = () => now() + 10 * 60 * 1000 - 1500; }');
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="203"]')
-        ->assertSee('Loaded at')
+        ->assertPresent('header button[title^="Loaded at"]')
         ->wait(2.5)
         ->assertPresent('canvas[data-node-count="2"]')
-        ->assertDontSee('Loaded at')
+        ->assertNotPresent('header button[title^="Loaded at"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
         ->assertNoJavaScriptErrors();
 });
@@ -1066,12 +1097,12 @@ it('drops a snapshot on screen when another tab signs out or invalidates it', fu
     $this->actingAs($seed['user']);
     $page = visit(route('graph', absolute: false))->inLightMode();
     loadWholeGraph($page);
-    revisitGraph($page)->assertPresent('canvas[data-node-count="203"]')->assertSee('Loaded at');
+    revisitGraph($page)->assertPresent('canvas[data-node-count="203"]')->assertPresent('header button[title^="Loaded at"]');
 
     // Another tab of this browser announces that the kept graph must go; no graph data travels.
     $page->script("() => new BroadcastChannel('instituta-graph-session').postMessage('clear')");
     $page->assertPresent('canvas[data-node-count="2"]')
-        ->assertDontSee('Loaded at');
+        ->assertNotPresent('header button[title^="Loaded at"]');
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="2"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
@@ -1099,7 +1130,7 @@ it('rereads the first product batch on Refresh instead of continuing from the ol
         ->assertScript('() => window.graphRequests.batch', 1);
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="203"]')
-        ->click('button:has-text("Refresh")')
+        ->click('header button[title^="Loaded at"]')
         ->assertScript('() => window.graphRequests.batch', 3)
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertScript("() => !new URL(window.graphRequests.urls[1], location.origin).searchParams.get('after')")
@@ -1122,9 +1153,9 @@ it('keeps a partial graph off screen after an invalidation during an active load
     $page->assertScript('() => window.graphBatchTest.aborted', 1)
         ->wait(1)
         ->assertPresent('canvas[data-node-count="2"]')
-        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[title="Load the whole brain. Area overview · 203 items"]')
         ->assertPresent('header button[aria-label="Load the whole brain"]')
-        ->assertNotPresent('header button[aria-label="Continue loading"]');
+        ->assertNotPresent('header button[aria-label^="Continue loading"]');
 
     revisitGraph($page)
         ->assertPresent('canvas[data-node-count="2"]')
