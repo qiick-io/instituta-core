@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -15,7 +16,11 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainGraphService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
+use Pest\Browser\Api\AwaitableWebpage;
 use Pest\Browser\Api\PendingAwaitablePage;
 
 /**
@@ -123,7 +128,7 @@ it('renders the graph in light and dark', function (string $mode): void {
 })->with(['light', 'dark']);
 
 /** Holds the second real response so each test can interact while a batch is pending. */
-function pauseSecondGraphBatch(PendingAwaitablePage $page): void
+function pauseSecondGraphBatch(AwaitableWebpage|PendingAwaitablePage $page): void
 {
     $page->script(<<<'JS'
         () => {
@@ -308,7 +313,7 @@ it('turns the load button into the progress and stop control', function (): void
 });
 
 /** Counts graph reads so a return visit can prove it reused the kept graph. */
-function countGraphRequests(PendingAwaitablePage $page): void
+function countGraphRequests(AwaitableWebpage|PendingAwaitablePage $page): void
 {
     $page->script(<<<'JS'
         () => {
@@ -805,5 +810,204 @@ it('offers to save the view as an image', function (): void {
     visit(route('graph', absolute: false))->inLightMode()
         ->assertPresent('button[aria-label="Save as image"]')
         ->click('button[aria-label="Save as image"]')
+        ->assertNoJavaScriptErrors();
+});
+
+/** Answers or holds the graph revision check so a test can see what shows before it settles. */
+function controlGraphRevision(AwaitableWebpage|PendingAwaitablePage $page): void
+{
+    $page->script(<<<'JS'
+        () => {
+            const fetchPage = window.fetch;
+            const control = window.graphRevisionTest = { mode: 'real', checks: 0 };
+            window.fetch = async (input, options) => {
+                if (typeof input !== 'string' || !input.startsWith('/graph/revision?')) {
+                    return fetchPage(input, options);
+                }
+
+                control.checks++;
+                if (control.mode === 'fail') return new Response('{}', { status: 500 });
+                if (control.mode === 'network') throw new TypeError('Failed to fetch');
+                if (control.mode === 'other') return new Response('{"revision":"other"}', { status: 200 });
+                if (control.mode === 'hold') {
+                    await new Promise(resolve => { control.release = resolve; });
+                }
+
+                return fetchPage(input, options);
+            };
+        }
+        JS);
+}
+
+/** Leaves the graph and comes back through the sidebar, as an Inertia visit in the same document. */
+function revisitGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableWebpage|PendingAwaitablePage
+{
+    return $page->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
+        ->assertPathIs('/dashboard')
+        ->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertPathIs('/graph');
+}
+
+function loadWholeGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableWebpage|PendingAwaitablePage
+{
+    return $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('canvas[data-node-count="203"]');
+}
+
+it('shows the kept graph only after the revision check succeeds', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    controlGraphRevision($page);
+    loadWholeGraph($page);
+
+    // While the check runs, the server overview stays on screen.
+    $page->script('() => { window.graphRevisionTest.mode = "hold"; }');
+    revisitGraph($page)
+        ->assertScript('() => window.graphRevisionTest.checks', 1)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertSee('Area overview · 203 items');
+    $page->script('() => window.graphRevisionTest.release()');
+    $page->assertPresent('canvas[data-node-count="203"]');
+
+    // An unsuccessful or unreachable check keeps the overview and shows no outdated hint.
+    foreach (['fail', 'network'] as $mode) {
+        $page->script("() => { window.graphRevisionTest.mode = '{$mode}'; }");
+        revisitGraph($page)
+            ->assertPresent('canvas[data-node-count="2"]')
+            ->assertPresent('header button[aria-label="Load the whole brain"]')
+            ->assertDontSee('The brain changed since it was loaded here.');
+    }
+
+    // The graph is still kept, so a later successful check shows it again.
+    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
+    revisitGraph($page)->assertPresent('canvas[data-node-count="203"]')->assertNoJavaScriptErrors();
+});
+
+it('drops the kept graph when the revision endpoint reports a change', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    controlGraphRevision($page);
+    loadWholeGraph($page);
+
+    $page->script('() => { window.graphRevisionTest.mode = "other"; }');
+    revisitGraph($page)
+        ->assertSee('The brain changed since it was loaded here.')
+        ->assertPresent('canvas[data-node-count="2"]');
+
+    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('never replaces a focused view with the kept graph', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    controlGraphRevision($page);
+    loadWholeGraph($page);
+
+    // Back reloads private pages from the server, so reach the focused link by Inertia visits.
+    $page->click('a[data-sidebar="menu-button"][href="/explorer"]')
+        ->assertPathIs('/explorer')
+        ->fill('[placeholder="Find a file…"]', 'beta')
+        ->click('Beta middle')
+        ->click('a[href="/graph?focus='.urlencode($seed['neighbour']->stable_key).'"]')
+        ->assertQueryStringHas('focus', $seed['neighbour']->stable_key)
+        ->assertPresent('canvas[data-node-count="3"]')
+        ->wait(0.5)
+        ->assertPresent('canvas[data-node-count="3"]')
+        ->assertScript('() => window.graphRevisionTest.checks', 0)
+        ->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphRevisionTest.checks', 1)
+        ->assertNoJavaScriptErrors();
+});
+
+/** Real sign-in with database sessions, so sign-out and expiry end the browser session. */
+function signInForGraphSessionTest(User $user): AwaitableWebpage|PendingAwaitablePage
+{
+    config(['session.driver' => 'database']);
+    app()->terminating(function (): void {
+        Auth::forgetGuards();
+        Session::forgetDrivers();
+        app()->forgetInstance('auth.driver');
+        app()->forgetInstance('session.store');
+    });
+
+    return visit('/login')->inLightMode()
+        ->type('email', $user->email)
+        ->type('password', 'password')
+        ->press('Log in')
+        ->assertPathIs('/dashboard');
+}
+
+function signInAgainForGraphSessionTest(AwaitableWebpage|PendingAwaitablePage $page, User $user): AwaitableWebpage|PendingAwaitablePage
+{
+    return $page->assertPathIs('/login')
+        ->type('email', $user->email)
+        ->type('password', 'password')
+        ->press('Log in')
+        ->assertPathIs('/dashboard')
+        ->click('a[data-sidebar="menu-button"][href="/graph"]');
+}
+
+it('forgets the graph when signing out with a load in flight', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $page = signInForGraphSessionTest($seed['user'])
+        ->click('a[data-sidebar="menu-button"][href="/graph"]');
+    pauseSecondGraphBatch($page);
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->click('[data-test="sidebar-menu-button"]')
+        ->click('[data-test="logout-button"]');
+
+    signInAgainForGraphSessionTest($page, $seed['user'])
+        ->assertSee('Area overview · 203 items')
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('forgets the graph when the session expires', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $page = signInForGraphSessionTest($seed['user'])
+        ->click('a[data-sidebar="menu-button"][href="/graph"]');
+    loadWholeGraph($page);
+
+    DB::table('sessions')->where('user_id', $seed['user']->getKey())->update([
+        'last_activity' => now()->subMinutes((int) config('session.lifetime') + 1)->timestamp,
+    ]);
+    $page->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]');
+
+    signInAgainForGraphSessionTest($page, $seed['user'])
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('forgets the graph when the scope changes with a load in flight', function (): void {
+    $seed = largeGraphBrowserSeed();
+    Company::factory()->client()->create(['organisation_id' => $seed['org']->id, 'name' => 'Acme Client']);
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->click('[data-test="scope-switcher"]')
+        ->click('[role="menuitemradio"]:has-text("Acme Client")')
+        ->assertSeeIn('[data-test="scope-switcher"]', 'Acme Client')
+        ->click('[data-test="scope-switcher"]')
+        ->click('[role="menuitemradio"][aria-label="All companies"]')
+        ->assertSeeIn('[data-test="scope-switcher"]', 'All companies');
+
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertNoJavaScriptErrors();
 });

@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Services\BrainGraphService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -251,6 +252,95 @@ it('changes the graph revision when visible items or open proposals change', fun
     $other = graphUiSeed();
     $this->getJson(route('graph.revision', ['scope' => $other['org']->id]))->assertConflict();
     $this->getJson(route('graph.revision'))->assertUnprocessable();
+});
+
+/** What a sync appends for an edit: the item row can keep its timestamp within one tick. */
+function recordGraphItemEdit(Item $item): void
+{
+    ItemChange::query()->create([
+        'organisation_id' => $item->organisation_id,
+        'source_id' => $item->source_id,
+        'item_id' => $item->id,
+        'kind' => ItemChangeKindEnum::Updated,
+        'stable_key' => $item->stable_key,
+        'path' => $item->path,
+        'title' => $item->title,
+        'area' => $item->area,
+        'visibility' => $item->visibility,
+        'status' => $item->fresh()?->status,
+        'changed_at' => now(),
+    ]);
+}
+
+it('changes the graph revision for same-tick edits and link changes only inside the perimeter', function (): void {
+    $this->freezeSecond();
+    $seed = graphUiSeed();
+    $other = graphUiSeed();
+    // The session perimeter as the browser sees it; the shared request budget has its own test.
+    $this->withoutMiddleware(ThrottleRequests::class)->actingAs($seed['user']);
+    $revision = fn (): string => (string) $this->getJson(route('graph.revision', ['scope' => $seed['org']->id]))
+        ->assertOk()->json('revision');
+    $start = $revision();
+
+    // Out of the perimeter: another organisation's edits, links and proposals leave it alone.
+    $other['item']->update(['title' => 'Elsewhere']);
+    recordGraphItemEdit($other['item']);
+    ItemLink::factory()->create([
+        'from_item_id' => $other['neighbour']->id,
+        'to_item_id' => $other['item']->id,
+        'organisation_id' => $other['org']->id,
+        'target' => $other['item']->stable_key,
+        'relation' => 'related',
+    ]);
+    Proposal::factory()->create([
+        'organisation_id' => $other['org']->id,
+        'proposed_by_principal_id' => Principal::query()->where('user_id', $other['user']->id)->value('id'),
+        'stable_key' => $other['item']->stable_key,
+    ]);
+    expect($revision())->toBe($start);
+
+    // Same second, same row timestamps: the appended change still moves the marker.
+    recordGraphItemEdit($seed['neighbour']);
+    $afterEdit = $revision();
+    expect($afterEdit)->not->toBe($start);
+
+    // A link between two existing items, added then resolved elsewhere, without editing either item.
+    $third = Item::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+        'path' => 'notes/third.md',
+    ]);
+    $afterItem = $revision();
+    $link = ItemLink::factory()->create([
+        'from_item_id' => $seed['neighbour']->id,
+        'to_item_id' => null,
+        'organisation_id' => $seed['org']->id,
+        'target' => 'notes/third',
+        'relation' => 'related',
+    ]);
+    expect($revision())->toBe($afterItem);
+    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $third->id]);
+    $afterLink = $revision();
+    expect($afterLink)->not->toBe($afterItem);
+    // Re-pointing an edge between existing items: link resolution stamps the row as it does in a sync.
+    $this->travel(1)->seconds();
+    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $seed['item']->id, 'updated_at' => now()]);
+    expect($revision())->not->toBe($afterLink);
+});
+
+it('shares the graph request budget between batches and revision checks', function (): void {
+    $seed = graphUiSeed();
+    $this->freezeSecond();
+    $scope = ['scope' => $seed['org']->id];
+    $this->actingAs($seed['user'])->withCookie(config()->string('session.cookie'), Str::random(40));
+
+    foreach (range(1, 5) as $attempt) {
+        $this->getJson(route($attempt % 2 === 0 ? 'graph.revision' : 'graph.batch', $scope))->assertOk();
+    }
+
+    $this->getJson(route('graph.revision', $scope))->assertTooManyRequests();
+    $this->getJson(route('graph.batch', $scope))->assertTooManyRequests();
 });
 
 it('caps distinct visible links and prioritises links to the focused item', function (): void {

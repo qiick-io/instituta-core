@@ -1,5 +1,5 @@
-import { router } from '@inertiajs/react';
 import type { Page } from '@inertiajs/core';
+import { router } from '@inertiajs/react';
 import type { GraphBatch } from '@/hooks/use-progressive-graph';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
@@ -15,7 +15,9 @@ export type StoredGraph = {
  * and a full reload starts again from the overview.
  */
 let stored: StoredGraph | null = null;
-let isWatchingSession = false;
+/** Bumped on every invalidation, so a stream started before it can no longer save. */
+let generation = 0;
+let lastPageKey: string | null | undefined;
 
 /** The user and the whole perimeter (organisation principal, scope, role and limits) own the graph. */
 export function graphStoreKey(
@@ -34,24 +36,48 @@ function keyOf(page: Page): string | null {
     return graphStoreKey(props.auth?.user?.id, props.instituta?.perimeter);
 }
 
+export function graphGeneration(): number {
+    return generation;
+}
+
 export function readGraph(key: string | null): StoredGraph | null {
     return key !== null && stored?.key === key ? stored : null;
 }
 
-export function saveGraph(entry: StoredGraph): void {
-    stored = entry;
+/** Ignored when the store was invalidated after the caller read graphGeneration(). */
+export function saveGraph(entry: StoredGraph, since: number): void {
+    if (since === generation) {
+        stored = entry;
+    }
+}
 
-    // Sign-out, session end and a scope or organisation switch all arrive as a page without this key.
-    if (!isWatchingSession) {
-        isWatchingSession = true;
-        router.on('navigate', (event) => {
-            if (stored !== null && keyOf(event.detail.page) !== stored.key) {
-                stored = null;
-            }
-        });
+/** Drops a revision that turned out stale, unless a newer graph replaced it meanwhile. */
+export function discardGraph(entry: StoredGraph): void {
+    if (stored === entry) {
+        stored = null;
     }
 }
 
 export function clearGraph(): void {
     stored = null;
+    generation++;
 }
+
+/** Sign-out, session end and an organisation or scope switch all arrive as a page with another key. */
+export function forgetOnSessionChange(page: Page): void {
+    const key = keyOf(page);
+
+    if (
+        (lastPageKey !== undefined && key !== lastPageKey) ||
+        (stored !== null && stored.key !== key)
+    ) {
+        clearGraph();
+    }
+
+    lastPageKey = key;
+}
+
+// Inertia skips `navigate` when a visit replaces the current URL, such as the scope switch
+// redirecting back, so successful visits are watched too.
+router.on('navigate', (event) => forgetOnSessionChange(event.detail.page));
+router.on('success', (event) => forgetOnSessionChange(event.detail.page));

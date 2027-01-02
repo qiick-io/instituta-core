@@ -153,18 +153,32 @@ final class BrainGraphService
     }
 
     /**
-     * A cheap marker that changes when the streamed graph would: items added, edited or removed, and
-     * open proposals. Links come from item content, so an item edit covers them.
-     * shortcut: open gap counts on owner nodes are not covered, add them if stale gap badges matter.
+     * A bounded marker of what the stream would return, read only inside the perimeter, so
+     * changes elsewhere leave it alone. Every sync and native publish appends an item change,
+     * so its count moves even for edits within one timestamp tick. Links count separately
+     * because link resolution can point an edge at another item without editing either one.
+     * shortcut: open gap counts on owner nodes are not covered, and a link re-pointed between two
+     * existing items within the same second as the previous link write can go unnoticed; add a
+     * perimeter change counter if either matters.
      */
     public function revision(PerimeterData $perimeter): string
     {
-        $items = $this->graphItems($this->visibleItems($perimeter))->toBase()
+        $visible = $this->visibleItems($perimeter);
+        // Loose-asset filtering is left out of the ID lists: it only decides what the stream
+        // draws, and nesting it three times overflows SQLite's parser.
+        $ids = (clone $visible)->select('items.id');
+        $itemMarker = $this->graphItems($visible)->toBase()
             ->selectRaw('count(*) as item_count, max(items.updated_at) as last_updated_at')->first();
-        $proposals = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
+        $changeMarker = ItemChange::query()->useWritePdo()->whereIn('item_id', clone $ids)->toBase()
+            ->selectRaw('count(*) as change_count, max(changed_at) as last_changed_at')->first();
+        $linkMarker = ItemLink::query()->useWritePdo()->whereColumn('from_item_id', '<>', 'to_item_id')
+            ->whereIn('from_item_id', clone $ids)->whereIn('to_item_id', $ids)->toBase()
+            ->selectRaw('count(*) as link_count, count(distinct to_item_id) as target_count, max(updated_at) as last_updated_at')
+            ->first();
+        $proposalMarker = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
             ->selectRaw('count(*) as proposal_count, max(updated_at) as last_updated_at')->first();
 
-        return hash('xxh128', (string) json_encode([$items, $proposals]));
+        return hash('xxh128', (string) json_encode([$itemMarker, $changeMarker, $linkMarker, $proposalMarker]));
     }
 
     /** @return array<string, int> Area counts use the same eligibility as the item stream. */

@@ -179,7 +179,10 @@ export default function BrainGraph({
     const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch, {
         key: graphStoreKey(auth.user?.id, instituta.perimeter),
         revision,
+        // Focused links and filters keep their own server selection.
         canRestore:
+            focus === null &&
+            view.to === null &&
             collectionQuery.search === '' &&
             collectionQuery.areas.length === 0 &&
             collectionQuery.review.length === 0,
