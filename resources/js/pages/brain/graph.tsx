@@ -30,7 +30,7 @@ import AppLayout from '@/layouts/app-layout';
 import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { legendColour } from '@/lib/brain-graph-render';
-import { graphStoreKey } from '@/lib/graph-session-store';
+import { graphStoreKey, wasGraphGrouped } from '@/lib/graph-session-store';
 import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 
@@ -169,9 +169,6 @@ export default function BrainGraph({
     const canSeeGaps = instituta.perimeter?.role === 'owner';
     const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
-    const [isGrouped, setIsGrouped] = useState(
-        view.layout === 'constellations',
-    );
     const [colourBy, setColourBy] = useState(view.colour);
     // When this page's own batch was read; a loaded or kept stream has its own time.
     const [pageLoadedAt] = useState(Date.now);
@@ -185,6 +182,12 @@ export default function BrainGraph({
             collectionQuery.areas.length === 0 &&
             collectionQuery.review.length === 0,
     });
+    // A kept brain returns in the layout it was left in, even through a plain /graph link.
+    const [isGrouped, setIsGrouped] = useState(
+        () =>
+            view.layout === 'constellations' ||
+            (stream.restoredAt !== null && wasGraphGrouped(stream.batch.nodes)),
+    );
     const areas = useMemo(() => Object.keys(areaCounts), [areaCounts]);
     const totalCount = Object.values(areaCounts).reduce(
         (total, count) => total + count,

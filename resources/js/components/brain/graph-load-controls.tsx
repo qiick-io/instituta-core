@@ -92,7 +92,7 @@ export function GraphLoadControls({
                 aria-busy={isLoading || undefined}
                 title={state.title}
                 onClick={state.onClick}
-                className="relative overflow-hidden"
+                className="relative max-w-56 min-w-0 overflow-hidden sm:max-w-none"
             >
                 {isLoading ? (
                     <span
@@ -109,7 +109,11 @@ export function GraphLoadControls({
                             : 'relative'
                     }
                 />
-                <span className="relative hidden tabular-nums lg:inline">
+                {/* Phones keep the status in view, shortened; the title holds the full text. */}
+                <span
+                    data-slot="graph-load-text"
+                    className="relative min-w-0 truncate tabular-nums"
+                >
                     {state.text}
                 </span>
             </Button>

@@ -15,6 +15,7 @@ import {
     saveGraph,
     saveGraphCamera,
     saveGraphLayout,
+    wasGraphGrouped,
 } from '@/lib/graph-session-store';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
@@ -82,6 +83,23 @@ describe('graph session store', () => {
         clearGraph();
         expect(readGraphView(batch.nodes)).toBeNull();
         expect(readGraphCamera(placed)).toBeNull();
+    });
+
+    it('keeps the camera only for the layout that was on screen', () => {
+        save();
+        const free = [] as never[];
+        const grouped = [] as never[];
+
+        saveGraphLayout(batch.nodes, free, grouped);
+        saveGraphCamera(grouped, { x: 1, y: 2, k: 3 });
+
+        expect(wasGraphGrouped(batch.nodes)).toBe(true);
+        expect(readGraphCamera(grouped)).toEqual({ x: 1, y: 2, k: 3 });
+        expect(readGraphCamera(free)).toBeNull();
+
+        saveGraphCamera(free, { x: 4, y: 5, k: 6 });
+        expect(wasGraphGrouped(batch.nodes)).toBe(false);
+        expect(readGraphCamera(grouped)).toBeNull();
     });
 
     it('keeps the graph only for the same user and perimeter', () => {

@@ -28,6 +28,8 @@ export type GraphView = {
     nodes: BrainGraphNodeInput[];
     free: PlacedBrainNode[] | null;
     grouped: PlacedBrainNode[] | null;
+    /** The layout on screen when the graph was left, and the camera that belongs to it. */
+    shown: PlacedBrainNode[] | null;
     camera: GraphCamera | null;
 };
 
@@ -123,21 +125,28 @@ export function saveGraphLayout(
         return;
     }
 
+    const isSameNodes = view?.nodes === nodes;
     view = {
         nodes,
         free,
         grouped,
-        camera: view?.nodes === nodes ? view.camera : null,
+        shown: isSameNodes ? (view?.shown ?? null) : null,
+        camera: isSameNodes ? (view?.camera ?? null) : null,
     };
 }
 
-/** The camera last used on a kept layout (`placed` is the free or grouped layout on screen). */
+/** Whether the kept graph was left in the grouped layout, so a return keeps that layout. */
+export function wasGraphGrouped(nodes: BrainGraphNodeInput[]): boolean {
+    const kept = readGraphView(nodes);
+
+    return kept !== null && kept.shown !== null && kept.shown === kept.grouped;
+}
+
+/** The camera last used on this kept layout; another layout has no camera of its own yet. */
 export function readGraphCamera(placed: PlacedBrainNode[]): GraphCamera | null {
     const kept = view === null ? null : readGraphView(view.nodes);
 
-    return kept !== null && (kept.free === placed || kept.grouped === placed)
-        ? kept.camera
-        : null;
+    return kept !== null && kept.shown === placed ? kept.camera : null;
 }
 
 export function saveGraphCamera(
@@ -147,7 +156,7 @@ export function saveGraphCamera(
     const kept = view === null ? null : readGraphView(view.nodes);
 
     if (kept !== null && (kept.free === placed || kept.grouped === placed)) {
-        view = { ...kept, camera: { ...camera } };
+        view = { ...kept, shown: placed, camera: { ...camera } };
     }
 }
 

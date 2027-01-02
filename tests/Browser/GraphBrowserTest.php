@@ -344,6 +344,45 @@ it('turns the load button into the item count and load time that refreshes', fun
         ->assertNoJavaScriptErrors();
 });
 
+it('keeps the status text readable inside the header button on a phone', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->resize(390, 800);
+    pauseSecondGraphBatch($page);
+
+    // The text is shown, fits in the button and the viewport, and is shortened rather than cut off.
+    $isReadable = <<<'JS'
+        (expected) => {
+            const text = document.querySelector('header [data-slot="graph-load-text"]');
+            const button = text.closest('button');
+            const box = text.getBoundingClientRect();
+            const frame = button.getBoundingClientRect();
+            const style = getComputedStyle(text);
+            return text.textContent.startsWith(expected)
+                && box.width >= 60
+                && box.left >= frame.left && box.right <= frame.right
+                && frame.left >= 0 && frame.right <= window.innerWidth
+                && (text.scrollWidth <= text.clientWidth || style.textOverflow === 'ellipsis');
+        }
+        JS;
+
+    $page->assertScript("() => ({$isReadable})('Load the whole brain')", true)
+        ->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertScript("() => ({$isReadable})('Loading 200 of 203')", true)
+        ->click('header button[aria-busy="true"]')
+        ->assertPresent('header button[aria-label^="Continue loading"]')
+        ->assertScript("() => ({$isReadable})('Continue loading')", true);
+    $page->script('() => window.graphBatchTest.release()');
+    $page->click('header button[aria-label^="Continue loading"]')
+        ->assertPresent('header button[aria-label^="203 items · "]')
+        ->assertScript("() => ({$isReadable})('203 items · ')", true)
+        // The loaded count and time fit in full.
+        ->assertScript('() => { const text = document.querySelector(\'header [data-slot="graph-load-text"]\'); return text.scrollWidth <= text.clientWidth; }', true)
+        ->assertNoJavaScriptErrors();
+});
+
 /** Counts graph reads so a return visit can prove it reused the kept graph. */
 function countGraphRequests(AwaitableWebpage|PendingAwaitablePage $page): void
 {
@@ -874,7 +913,7 @@ function loadWholeGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableW
         ->assertPresent('canvas[data-node-count="203"]');
 }
 
-it('shows a kept graph at its settled places and camera without the seed spiral', function (): void {
+it('shows a kept graph at its settled places and camera without the seed spiral', function (bool $isGrouped): void {
     $seed = largeGraphBrowserSeed();
     $this->actingAs($seed['user']);
     $page = visit(route('dashboard', absolute: false))->inLightMode();
@@ -912,8 +951,15 @@ it('shows a kept graph at its settled places and camera without the seed spiral'
 
     $page->click('a[data-sidebar="menu-button"][href="/graph"]');
     loadWholeGraph($page)
-        ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]')
-        ->click('button[aria-label="Zoom in"]')
+        ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]');
+    if ($isGrouped) {
+        $page->click('button[aria-label="View"]')
+            ->click('[role="menuitemradio"]:has-text("Group the items by area")')
+            ->assertNotPresent('[role="menuitemradio"]')
+            ->wait(0.3)
+            ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]');
+    }
+    $page->click('button[aria-label="Zoom in"]')
         ->wait(0.5);
     $page->script('() => document.querySelector("canvas[data-node-count]").dispatchEvent(new WheelEvent("wheel", { deltaY: 0, cancelable: true }))');
     $page->wait(0.3);
@@ -931,8 +977,13 @@ it('shows a kept graph at its settled places and camera without the seed spiral'
 
     expect($restored)->not->toBeEmpty()
         ->and(array_unique($restored))->toBe([$before]);
+    // The View menu agrees with the layout on screen.
+    $page->click('button[aria-label="View"]')
+        ->assertPresent('[role="menuitemradio"][data-state="checked"]');
+    $checked = $page->script("() => Array.from(document.querySelectorAll('[role=\"menuitemradio\"][data-state=\"checked\"]')).map((element) => element.textContent.trim())");
+    expect(in_array('Group the items by area', $checked, true))->toBe($isGrouped);
     $page->assertNoJavaScriptErrors();
-});
+})->with(['free layout' => false, 'grouped layout' => true]);
 
 it('never replaces a focused view with the kept graph', function (): void {
     $seed = largeGraphBrowserSeed();
