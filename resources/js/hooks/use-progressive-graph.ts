@@ -1,10 +1,16 @@
 import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     BrainGraphEdgeInput,
     BrainGraphNodeInput,
 } from '@/lib/brain-force-layout';
-import { batch as graphBatch } from '@/routes/graph';
+import {
+    clearGraph,
+    readGraph,
+    saveGraph,
+    type StoredGraph,
+} from '@/lib/graph-session-store';
+import { batch as graphBatch, revision as graphRevision } from '@/routes/graph';
 
 export type GraphBatch = {
     nodes: BrainGraphNodeInput[];
@@ -92,6 +98,7 @@ function mergeBatches(first: GraphBatch, second: GraphBatch): GraphBatch {
 
 type LoadState = {
     initial: GraphBatch;
+    revision: string;
     streamed: GraphBatch;
     displayed: GraphBatch;
     isLoading: boolean;
@@ -99,16 +106,66 @@ type LoadState = {
     hasFailed: boolean;
 };
 
-/** Keeps one live background request, preserving completed batches on Stop or Retry. */
+/** A kept stream shows over the page's first batch, like a stream that was stopped here. */
+function restoredState(
+    initial: GraphBatch,
+    isWholeBrainBatch: boolean,
+    entry: StoredGraph,
+): LoadState {
+    const hasInitialSelection = !isWholeBrainBatch && initial.nodes.length > 0;
+
+    return {
+        initial,
+        revision: entry.revision,
+        streamed: entry.streamed,
+        displayed:
+            entry.hasFinished || !hasInitialSelection
+                ? entry.streamed
+                : mergeBatches(initial, entry.streamed),
+        isLoading: false,
+        hasFinished: entry.hasFinished,
+        hasFailed: false,
+    };
+}
+
+type GraphSession = {
+    /** From graphStoreKey(); null keeps nothing. */
+    key: string | null;
+    /** The brain revision when the page was rendered. */
+    revision: string | null;
+    /** Filtered views show their own server selection instead of the kept stream. */
+    canRestore: boolean;
+};
+
+/**
+ * Keeps one live background request, preserving completed batches on Stop or Retry.
+ * The loaded stream is kept in memory for the session, so returning to the page shows it at once.
+ */
 export function useProgressiveGraph(
     initial: GraphBatch,
     scopeId: string | null,
     isWholeBrainBatch: boolean,
+    session: GraphSession,
 ) {
     const [state, setState] = useState<LoadState | null>(null);
+    const [rejected, setRejected] = useState<GraphBatch | null>(null);
+    const [isOutdated, setIsOutdated] = useState(false);
     const active = useRef<AbortController | null>(null);
     const retryAt = useRef(0);
-    const stream = state?.initial === initial ? state : null;
+    const { key, revision, canRestore } = session;
+    const restored = useMemo(() => {
+        const entry = canRestore ? readGraph(key) : null;
+
+        return entry === null
+            ? null
+            : restoredState(initial, isWholeBrainBatch, entry);
+    }, [initial, isWholeBrainBatch, key, canRestore]);
+    const stream =
+        state?.initial === initial
+            ? state
+            : rejected === initial
+              ? null
+              : restored;
 
     const stop = useCallback((): void => active.current?.abort(), []);
 
@@ -125,6 +182,50 @@ export function useProgressiveGraph(
         };
     }, [initial, stop]);
 
+    // Show the kept graph at once, then drop it when the brain changed since it was loaded.
+    useEffect(() => {
+        if (restored === null || scopeId === null) {
+            return;
+        }
+
+        const controller = new AbortController();
+
+        function reject(): void {
+            active.current?.abort();
+            clearGraph();
+            setState(null);
+            setRejected(restored?.initial ?? null);
+            setIsOutdated(true);
+        }
+
+        if (restored.revision !== revision) {
+            reject();
+
+            return;
+        }
+
+        fetch(graphRevision.url({ query: { scope: scopeId } }), {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+        })
+            .then((response) =>
+                response.ok
+                    ? (response.json() as Promise<{ revision: string }>)
+                    : null,
+            )
+            .then((current) => {
+                if (
+                    current !== null &&
+                    current.revision !== restored.revision
+                ) {
+                    reject();
+                }
+            })
+            .catch(() => undefined);
+
+        return () => controller.abort();
+    }, [restored, revision, scopeId]);
+
     async function start(): Promise<void> {
         if (
             active.current !== null ||
@@ -137,6 +238,7 @@ export function useProgressiveGraph(
         const controller = new AbortController();
         active.current = controller;
         const { signal } = controller;
+        const loadRevision = stream?.revision ?? revision ?? '';
         let streamed =
             stream?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
         let displayed = stream?.displayed ?? initial;
@@ -146,8 +248,18 @@ export function useProgressiveGraph(
         let hasFailed = false;
 
         function publish(isLoading: boolean): void {
+            if (key !== null) {
+                saveGraph({
+                    key,
+                    revision: loadRevision,
+                    streamed,
+                    hasFinished,
+                });
+            }
+
             setState({
                 initial,
+                revision: loadRevision,
                 streamed,
                 displayed,
                 isLoading,
@@ -156,6 +268,7 @@ export function useProgressiveGraph(
             });
         }
 
+        setIsOutdated(false);
         publish(true);
 
         try {
@@ -215,6 +328,7 @@ export function useProgressiveGraph(
             stream?.hasFinished ??
             (isWholeBrainBatch && initial.nextCursor === null),
         hasFailed: stream?.hasFailed ?? false,
+        isOutdated,
         start,
         stop,
     };

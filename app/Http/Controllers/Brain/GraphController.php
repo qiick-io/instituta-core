@@ -79,6 +79,7 @@ final class GraphController extends Controller
                 : $this->areaNames->names($perimeter, array_keys($readAreaCounts()))),
             'collectionQuery' => ['search' => $search, 'areas' => $areas, 'focus' => $focus, 'review' => $review],
             'scopeId' => $perimeter?->scopeId,
+            'revision' => fn (): ?string => $perimeter === null ? null : $this->graph->revision($perimeter),
             'hasPerimeter' => $perimeter !== null,
             'hasSources' => $this->sources->hasSources($perimeter),
             'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),

@@ -223,6 +223,36 @@ it('limits graph batches per session and across the user sessions', function ():
         ->getJson($url)->assertOk();
 });
 
+it('changes the graph revision when visible items or open proposals change', function (): void {
+    $seed = graphUiSeed();
+    $this->actingAs($seed['user']);
+    $url = route('graph.revision', ['scope' => $seed['org']->id]);
+
+    $revision = $this->getJson($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('revision');
+    $this->get(route('graph'))->assertOk()->assertInertia(fn (Assert $page) => $page->where('revision', $revision));
+    expect($this->getJson($url)->json('revision'))->toBe($revision);
+
+    $this->travel(1)->minutes();
+    $seed['neighbour']->update(['title' => 'Renamed note']);
+    $afterEdit = $this->getJson($url)->json('revision');
+    expect($afterEdit)->not->toBe($revision);
+
+    Proposal::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'proposed_by_principal_id' => Principal::query()->where('user_id', $seed['user']->id)->value('id'),
+        'stable_key' => $seed['item']->stable_key,
+    ]);
+    $afterProposal = $this->getJson($url)->json('revision');
+    expect($afterProposal)->not->toBe($afterEdit);
+
+    $seed['neighbour']->delete();
+    expect($this->getJson($url)->json('revision'))->not->toBe($afterProposal);
+
+    $other = graphUiSeed();
+    $this->getJson(route('graph.revision', ['scope' => $other['org']->id]))->assertConflict();
+    $this->getJson(route('graph.revision'))->assertUnprocessable();
+});
+
 it('caps distinct visible links and prioritises links to the focused item', function (): void {
     $seed = graphUiSeed();
     $items = Item::factory()->count(46)->sequence(fn (Sequence $sequence): array => ['path' => "notes/dense-{$sequence->index}.md"])
@@ -328,6 +358,7 @@ it('samples overview links in both directions across early and late areas', func
 it('requires authentication for the graph', function (): void {
     $this->get(route('graph'))->assertRedirect();
     $this->getJson(route('graph.batch', ['scope' => (string) Str::uuid7()]))->assertUnauthorized();
+    $this->getJson(route('graph.revision', ['scope' => (string) Str::uuid7()]))->assertUnauthorized();
 });
 
 it('previews an item for the graph card without leaving the page', function (): void {

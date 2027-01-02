@@ -30,6 +30,7 @@ import AppLayout from '@/layouts/app-layout';
 import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { legendColour } from '@/lib/brain-graph-render';
+import { graphStoreKey } from '@/lib/graph-session-store';
 import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 
@@ -46,6 +47,7 @@ type Props = {
     isWholeBrainBatch: boolean;
     areaCounts: Record<string, number>;
     scopeId: string | null;
+    revision: string | null;
     collectionQuery: {
         search: string;
         areas: string[];
@@ -70,6 +72,7 @@ const GRAPH_CONTENT_PROPS = [
     'collectionQuery',
     'focus',
     'view',
+    'revision',
 ];
 
 /** Saves the current graph view in its shareable URL without refetching items. */
@@ -159,19 +162,28 @@ export default function BrainGraph({
     overviewEdges,
     isWholeBrainBatch,
     scopeId,
+    revision,
     collectionQuery,
     focus,
     view,
 }: Props) {
     const { t } = useTranslation();
-    const canSeeGaps = usePage().props.instituta.perimeter?.role === 'owner';
+    const { auth, instituta } = usePage().props;
+    const canSeeGaps = instituta.perimeter?.role === 'owner';
     const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
     const [isGrouped, setIsGrouped] = useState(
         view.layout === 'constellations',
     );
     const [colourBy, setColourBy] = useState(view.colour);
-    const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch);
+    const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch, {
+        key: graphStoreKey(auth.user?.id, instituta.perimeter),
+        revision,
+        canRestore:
+            collectionQuery.search === '' &&
+            collectionQuery.areas.length === 0 &&
+            collectionQuery.review.length === 0,
+    });
     const areas = useMemo(() => Object.keys(areaCounts), [areaCounts]);
     const totalCount = Object.values(areaCounts).reduce(
         (total, count) => total + count,
@@ -289,7 +301,7 @@ export default function BrainGraph({
                     ) : undefined
                 }
                 subheader={
-                    firstSync || stream.hasFailed ? (
+                    firstSync || stream.hasFailed || stream.isOutdated ? (
                         <>
                             {firstSync ? (
                                 <FirstSourceSyncStatus
@@ -297,6 +309,14 @@ export default function BrainGraph({
                                     sync={firstSync}
                                     contentProps={GRAPH_CONTENT_PROPS}
                                 />
+                            ) : null}
+                            {stream.isOutdated ? (
+                                <p
+                                    role="status"
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {t('brain.graph.brainUpdated')}
+                                </p>
                             ) : null}
                             {stream.hasFailed ? (
                                 <p

@@ -229,11 +229,11 @@ it('stops the current graph request and resumes from the saved cursor', function
 
     $page->click('Load the whole brain')
         ->assertPresent('html[data-graph-batch-held]')
-        ->click('Stop')
+        ->click('header button[aria-busy="true"]')
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertPresent('canvas[data-node-count="200"]')
         ->assertSee('Showing 200 of 203 items.')
-        ->assertNotPresent('header [role="status"]')
+        ->assertScript('() => document.querySelector(\'header [role="status"]\').textContent', '')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->click('Continue loading')
         ->assertPresent('canvas[data-node-count="203"]')
@@ -259,20 +259,122 @@ it('keeps graph actions and progress in the header without covering the canvas',
             JS)
         ->click('header button[aria-label="Load the whole brain"]')
         ->assertPresent('html[data-graph-batch-held]')
-        ->assertPresent('header button[aria-label="Stop"]')
+        ->assertPresent('header button[aria-busy="true"]')
         ->assertPresent('canvas[data-node-count="200"]')
         ->assertScript(<<<'JS'
             () => {
                 const summary = document.querySelector('[data-slot="page-header"]');
-                const status = document.querySelector('header [role="status"]');
+                const status = document.querySelector('header button[aria-busy="true"]');
                 const canvas = document.querySelector('canvas[role="img"]');
                 return status.getBoundingClientRect().bottom <= summary.getBoundingClientRect().top
                     && summary.getBoundingClientRect().bottom <= canvas.getBoundingClientRect().top;
             }
             JS)
-        ->click('header button[aria-label="Stop"]')
+        ->click('header button[aria-busy="true"]')
         ->assertPresent('header button[aria-label="Continue loading"]');
 })->with(['desktop' => 1440, 'phone' => 390]);
+
+it('turns the load button into the progress and stop control', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertNotPresent('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('header button[aria-busy="true"][aria-label="Loading 200 of 203, stop loading"]')
+        ->assertSeeIn('header button[aria-busy="true"]', 'Loading 200 of 203')
+        ->assertSeeIn('header [role="status"][aria-live="polite"]', 'Loading 200 of 203')
+        ->assertPresent('header button[aria-busy="true"] [data-slot="graph-load-progress"]')
+        ->assertScript(<<<'JS'
+            () => {
+                const buttons = [...document.querySelectorAll('header button')];
+                const fill = document.querySelector('[data-slot="graph-load-progress"]');
+                return buttons.filter(button => /Stop|Loading/.test(button.textContent)).length === 1
+                    && fill.style.width.startsWith('98.5');
+            }
+            JS)
+        ->assertNoAccessibilityIssues(1);
+
+    // Keyboard activation stops the load like a click.
+    $page->script('() => document.querySelector(\'header button[aria-busy="true"]\').focus()');
+    $page->keys('header button[aria-busy="true"]', 'Enter')
+        ->assertScript('() => window.graphBatchTest.aborted', 1)
+        ->assertPresent('header button[aria-label="Continue loading"]:not([aria-busy])')
+        ->assertSeeIn('header button[aria-label="Continue loading"]', 'Continue loading')
+        ->assertNotPresent('[data-slot="graph-load-progress"]')
+        ->assertNoJavaScriptErrors();
+});
+
+/** Counts graph reads so a return visit can prove it reused the kept graph. */
+function countGraphRequests(PendingAwaitablePage $page): void
+{
+    $page->script(<<<'JS'
+        () => {
+            const fetchPage = window.fetch;
+            const counts = window.graphRequests = { batch: 0, revision: 0 };
+            window.fetch = (input, options) => {
+                if (typeof input === 'string' && input.startsWith('/graph/batch?')) counts.batch++;
+                if (typeof input === 'string' && input.startsWith('/graph/revision?')) counts.revision++;
+                return fetchPage(input, options);
+            };
+        }
+        JS);
+}
+
+it('shows the loaded brain again after leaving the graph and coming back', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    countGraphRequests($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphRequests.batch', 2)
+        ->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
+        ->assertPathIs('/dashboard')
+        ->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertSee('Showing 203 of 203 items.')
+        ->assertNotPresent('header button[aria-label="Load the whole brain"]')
+        ->assertScript('() => window.graphRequests.revision', 1)
+        ->assertScript('() => window.graphRequests.batch', 2)
+        ->assertNoJavaScriptErrors();
+
+    // A changed brain falls back to the overview with a hint instead of showing stale items.
+    $this->travel(1)->minutes();
+    $seed['far']->update(['title' => 'Gamma renamed']);
+    $page->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
+        ->assertPathIs('/dashboard')
+        ->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertSee('The brain changed since it was loaded here.')
+        ->assertSee('Area overview · 203 items')
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertScript('() => window.graphRequests.batch', 2)
+        ->assertNoJavaScriptErrors();
+});
+
+it('keeps a stopped load and its cursor across navigation', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
+        ->assertPathIs('/dashboard')
+        ->assertScript('() => window.graphBatchTest.aborted', 1)
+        ->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertSee('Showing 200 of 203 items.')
+        ->click('header button[aria-label="Continue loading"]')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphBatchTest.requests', 3)
+        ->assertNoJavaScriptErrors();
+});
 
 it('moves overview nodes and runs beams along visible links unless reduced motion is requested', function (bool $shouldReduceMotion): void {
     $seed = graphBrowserSeed();
@@ -564,7 +666,7 @@ it('retries the same graph batch after Retry-After', function (bool $shouldStop)
         ->assertPresent('canvas[data-node-count="200"]');
 
     if ($shouldStop) {
-        $page->click('Stop')
+        $page->click('header button[aria-busy="true"]')
             ->assertSee('Showing 200 of 203 items.')
             ->assertScript('() => window.graphThrottleTest.length', 2)
             ->click('Continue loading');

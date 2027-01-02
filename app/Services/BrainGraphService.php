@@ -152,6 +152,21 @@ final class BrainGraphService
         );
     }
 
+    /**
+     * A cheap marker that changes when the streamed graph would: items added, edited or removed, and
+     * open proposals. Links come from item content, so an item edit covers them.
+     * shortcut: open gap counts on owner nodes are not covered, add them if stale gap badges matter.
+     */
+    public function revision(PerimeterData $perimeter): string
+    {
+        $items = $this->graphItems($this->visibleItems($perimeter))->toBase()
+            ->selectRaw('count(*) as item_count, max(items.updated_at) as last_updated_at')->first();
+        $proposals = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
+            ->selectRaw('count(*) as proposal_count, max(updated_at) as last_updated_at')->first();
+
+        return hash('xxh128', (string) json_encode([$items, $proposals]));
+    }
+
     /** @return array<string, int> Area counts use the same eligibility as the item stream. */
     public function countsByArea(PerimeterData $perimeter): array
     {
