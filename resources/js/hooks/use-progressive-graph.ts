@@ -5,6 +5,7 @@ import type {
     BrainGraphNodeInput,
 } from '@/lib/brain-force-layout';
 import {
+    clearGraph,
     discardGraph,
     graphGeneration,
     readGraph,
@@ -23,6 +24,11 @@ export type GraphBatch = {
 const BATCH_PAUSE_MILLISECONDS = 200;
 const DEFAULT_RETRY_PAUSE_MILLISECONDS = 1_000;
 const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
+
+/** Signed out, access withdrawn, or the session now has another scope: the kept graph is not theirs. */
+function isSessionRejection(status: number): boolean {
+    return status === 401 || status === 403 || status === 409;
+}
 
 const EMPTY_BATCH: GraphBatch = {
     nodes: [],
@@ -197,6 +203,12 @@ export function useProgressiveGraph(
             headers: { Accept: 'application/json' },
         })
             .then(async (response) => {
+                if (isSessionRejection(response.status)) {
+                    clearGraph();
+
+                    return;
+                }
+
                 if (!response.ok) {
                     return;
                 }
@@ -244,6 +256,7 @@ export function useProgressiveGraph(
             !isWholeBrainBatch && initial.nodes.length > 0;
         let hasFinished = false;
         let hasFailed = false;
+        let isRejected = false;
 
         function publish(isLoading: boolean): void {
             if (key !== null) {
@@ -289,6 +302,10 @@ export function useProgressiveGraph(
                     continue;
                 }
 
+                if (isSessionRejection(response.status)) {
+                    isRejected = true;
+                }
+
                 if (!response.ok) {
                     throw new Error('Graph batch failed');
                 }
@@ -311,7 +328,13 @@ export function useProgressiveGraph(
             hasFailed = !signal.aborted;
         } finally {
             active.current = null;
-            publish(false);
+            if (isRejected) {
+                // Drop what this session streamed instead of keeping it on screen or in memory.
+                clearGraph();
+                setState(null);
+            } else {
+                publish(false);
+            }
         }
     }
 

@@ -1678,8 +1678,7 @@ final class SourceSyncService
         foreach (array_chunk($updates, SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
             $this->chunks->run($source, $vault, 'link resolution', $position + 1, function () use ($batch): void {
                 foreach ($batch as [$targetId, $linkIds]) {
-                    // The timestamp lets the graph revision notice a re-pointed link.
-                    ItemLink::query()->whereIn('id', $linkIds)->toBase()->update(['to_item_id' => $targetId, 'updated_at' => now()]);
+                    ItemLink::query()->whereIn('id', $linkIds)->toBase()->update(['to_item_id' => $targetId]);
                 }
             });
         }

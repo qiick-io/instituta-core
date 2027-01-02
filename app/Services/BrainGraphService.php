@@ -29,6 +29,8 @@ final class BrainGraphService
 
     public const int NEIGHBOUR_LIMIT = 24;
 
+    public const int REVISION_CHUNK_SIZE = 1000;
+
     /**
      * Start with the requested filters or the visible neighbourhood of the linked endpoints.
      *
@@ -153,32 +155,35 @@ final class BrainGraphService
     }
 
     /**
-     * A bounded marker of what the stream would return, read only inside the perimeter, so
-     * changes elsewhere leave it alone. Every sync and native publish appends an item change,
-     * so its count moves even for edits within one timestamp tick. Links count separately
-     * because link resolution can point an edge at another item without editing either one.
-     * shortcut: open gap counts on owner nodes are not covered, and a link re-pointed between two
-     * existing items within the same second as the previous link write can go unnoticed; add a
-     * perimeter change counter if either matters.
+     * A fingerprint of the graph this perimeter can read: every readable item with the fields the
+     * stream draws, every link between readable items, and the open proposals. It is derived from
+     * the readable set itself, so membership changes count and nothing outside the perimeter does.
+     * Rows are read in keyset chunks, so memory stays bounded however large the brain grows.
+     * shortcut: open gap counts on owner nodes are not covered, add them if stale gap badges matter.
      */
     public function revision(PerimeterData $perimeter): string
     {
+        $fingerprint = hash_init('xxh128');
         $visible = $this->visibleItems($perimeter);
-        // Loose-asset filtering is left out of the ID lists: it only decides what the stream
-        // draws, and nesting it three times overflows SQLite's parser.
-        $ids = (clone $visible)->select('items.id');
-        $itemMarker = $this->graphItems($visible)->toBase()
-            ->selectRaw('count(*) as item_count, max(items.updated_at) as last_updated_at')->first();
-        $changeMarker = ItemChange::query()->useWritePdo()->whereIn('item_id', clone $ids)->toBase()
-            ->selectRaw('count(*) as change_count, max(changed_at) as last_changed_at')->first();
-        $linkMarker = ItemLink::query()->useWritePdo()->whereColumn('from_item_id', '<>', 'to_item_id')
-            ->whereIn('from_item_id', clone $ids)->whereIn('to_item_id', $ids)->toBase()
-            ->selectRaw('count(*) as link_count, count(distinct to_item_id) as target_count, max(updated_at) as last_updated_at')
-            ->first();
-        $proposalMarker = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
-            ->selectRaw('count(*) as proposal_count, max(updated_at) as last_updated_at')->first();
+        $items = $this->graphItems($visible)->toBase()
+            ->select(['items.id', 'items.title', 'items.area', 'items.status', 'items.content_hash', 'items.updated_at']);
+        foreach ($items->lazyById(self::REVISION_CHUNK_SIZE, 'items.id', 'id') as $item) {
+            hash_update($fingerprint, implode("\x1f", ['item', ...array_map(strval(...), (array) $item)])."\n");
+        }
 
-        return hash('xxh128', (string) json_encode([$itemMarker, $changeMarker, $linkMarker, $proposalMarker]));
+        $ids = (clone $visible)->select('items.id');
+        $links = ItemLink::query()->toBase()->select(['id', 'from_item_id', 'to_item_id'])
+            ->whereColumn('from_item_id', '<>', 'to_item_id')
+            ->whereIn('from_item_id', clone $ids)->whereIn('to_item_id', $ids);
+        foreach ($links->lazyById(self::REVISION_CHUNK_SIZE) as $link) {
+            hash_update($fingerprint, implode("\x1f", ['link', ...array_map(strval(...), (array) $link)])."\n");
+        }
+
+        $proposals = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
+            ->selectRaw('count(*) as proposal_count, max(updated_at) as last_updated_at')->first();
+        hash_update($fingerprint, (string) json_encode($proposals));
+
+        return hash_final($fingerprint);
     }
 
     /** @return array<string, int> Area counts use the same eligibility as the item stream. */

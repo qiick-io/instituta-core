@@ -829,6 +829,8 @@ function controlGraphRevision(AwaitableWebpage|PendingAwaitablePage $page): void
                 if (control.mode === 'fail') return new Response('{}', { status: 500 });
                 if (control.mode === 'network') throw new TypeError('Failed to fetch');
                 if (control.mode === 'other') return new Response('{"revision":"other"}', { status: 200 });
+                if (control.mode === 'conflict') return new Response('{}', { status: 409 });
+                if (control.mode === 'signedOut') return new Response('{}', { status: 401 });
                 if (control.mode === 'hold') {
                     await new Promise(resolve => { control.release = resolve; });
                 }
@@ -1011,3 +1013,55 @@ it('forgets the graph when the scope changes with a load in flight', function ()
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertNoJavaScriptErrors();
 });
+
+it('forgets the kept graph when the revision check rejects the session or scope', function (string $mode): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    controlGraphRevision($page);
+    loadWholeGraph($page);
+
+    $page->script("() => { window.graphRevisionTest.mode = '{$mode}'; }");
+    revisitGraph($page)
+        ->assertScript('() => window.graphRevisionTest.checks', 1)
+        ->assertPresent('canvas[data-node-count="2"]');
+
+    // No navigation happened in between: the rejection alone dropped the kept graph.
+    $page->script('() => { window.graphRevisionTest.mode = "real"; }');
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertScript('() => window.graphRevisionTest.checks', 1)
+        ->assertNoJavaScriptErrors();
+})->with(['scope changed' => 'conflict', 'signed out' => 'signedOut']);
+
+it('drops the streamed graph when a batch rejects the session or scope', function (int $status): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->script(<<<JS
+        () => {
+            const fetchPage = window.fetch;
+            const state = window.graphRejectTest = { batches: 0 };
+            window.fetch = (input, options) => {
+                if (typeof input === 'string' && input.startsWith('/graph/batch?') && ++state.batches === 2) {
+                    return Promise.resolve(new Response('{}', { status: {$status} }));
+                }
+
+                return fetchPage(input, options);
+            };
+        }
+        JS);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertScript('() => window.graphRejectTest.batches', 2)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNotPresent('header button[aria-label="Continue loading"]');
+
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+})->with(['scope changed' => 409, 'signed out' => 401]);

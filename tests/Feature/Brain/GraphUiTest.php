@@ -254,37 +254,30 @@ it('changes the graph revision when visible items or open proposals change', fun
     $this->getJson(route('graph.revision'))->assertUnprocessable();
 });
 
-/** What a sync appends for an edit: the item row can keep its timestamp within one tick. */
-function recordGraphItemEdit(Item $item): void
+/**
+ * The revision the browser would get for this user's session perimeter.
+ *
+ * @return Closure(): string
+ */
+function graphRevisionReader(User $user, string $scopeId): Closure
 {
-    ItemChange::query()->create([
-        'organisation_id' => $item->organisation_id,
-        'source_id' => $item->source_id,
-        'item_id' => $item->id,
-        'kind' => ItemChangeKindEnum::Updated,
-        'stable_key' => $item->stable_key,
-        'path' => $item->path,
-        'title' => $item->title,
-        'area' => $item->area,
-        'visibility' => $item->visibility,
-        'status' => $item->fresh()?->status,
-        'changed_at' => now(),
-    ]);
+    test()->withoutMiddleware(ThrottleRequests::class);
+
+    return function () use ($user, $scopeId): string {
+        return (string) test()->actingAs($user)->getJson(route('graph.revision', ['scope' => $scopeId]))
+            ->assertOk()->json('revision');
+    };
 }
 
 it('changes the graph revision for same-tick edits and link changes only inside the perimeter', function (): void {
     $this->freezeSecond();
     $seed = graphUiSeed();
     $other = graphUiSeed();
-    // The session perimeter as the browser sees it; the shared request budget has its own test.
-    $this->withoutMiddleware(ThrottleRequests::class)->actingAs($seed['user']);
-    $revision = fn (): string => (string) $this->getJson(route('graph.revision', ['scope' => $seed['org']->id]))
-        ->assertOk()->json('revision');
+    $revision = graphRevisionReader($seed['user'], $seed['org']->id);
     $start = $revision();
 
     // Out of the perimeter: another organisation's edits, links and proposals leave it alone.
     $other['item']->update(['title' => 'Elsewhere']);
-    recordGraphItemEdit($other['item']);
     ItemLink::factory()->create([
         'from_item_id' => $other['neighbour']->id,
         'to_item_id' => $other['item']->id,
@@ -299,12 +292,28 @@ it('changes the graph revision for same-tick edits and link changes only inside 
     ]);
     expect($revision())->toBe($start);
 
-    // Same second, same row timestamps: the appended change still moves the marker.
-    recordGraphItemEdit($seed['neighbour']);
+    // A historical change row with its own visibility is not an input at all.
+    ItemChange::query()->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'item_id' => $seed['neighbour']->id,
+        'kind' => ItemChangeKindEnum::Updated,
+        'stable_key' => $seed['neighbour']->stable_key,
+        'path' => $seed['neighbour']->path,
+        'title' => 'Earlier private title',
+        'area' => $seed['neighbour']->area,
+        'visibility' => VisibilityEnum::Restricted,
+        'status' => $seed['neighbour']->fresh()?->status,
+        'changed_at' => now(),
+    ]);
+    expect($revision())->toBe($start);
+
+    // Same second, same row timestamps: a content edit still moves the marker.
+    Item::query()->whereKey($seed['neighbour']->id)->toBase()->update(['content_hash' => str_repeat('a', 64)]);
     $afterEdit = $revision();
     expect($afterEdit)->not->toBe($start);
 
-    // A link between two existing items, added then resolved elsewhere, without editing either item.
+    // A link between two existing items, added then re-pointed, without editing either item.
     $third = Item::factory()->create([
         'organisation_id' => $seed['org']->id,
         'source_id' => $seed['item']->source_id,
@@ -323,10 +332,48 @@ it('changes the graph revision for same-tick edits and link changes only inside 
     ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $third->id]);
     $afterLink = $revision();
     expect($afterLink)->not->toBe($afterItem);
-    // Re-pointing an edge between existing items: link resolution stamps the row as it does in a sync.
-    $this->travel(1)->seconds();
-    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $seed['item']->id, 'updated_at' => now()]);
+    ItemLink::query()->whereKey($link->id)->toBase()->update(['to_item_id' => $seed['item']->id]);
     expect($revision())->not->toBe($afterLink);
+});
+
+it('binds the graph revision to the readable item set when only permissions change', function (): void {
+    $this->freezeSecond();
+    $seed = graphUiSeed();
+    $member = User::factory()->create();
+    createBrainGrant([
+        'principal_id' => Principal::factory()->create([
+            'organisation_id' => $seed['org']->id,
+            'user_id' => $member->id,
+            'type' => 'person',
+            'name' => $member->name,
+        ])->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['org']->id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+    $hidden = Item::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+        'path' => 'notes/hidden.md',
+        'visibility' => VisibilityEnum::Restricted,
+    ]);
+    $plain = Item::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+        'path' => 'notes/plain.md',
+        'visibility' => VisibilityEnum::Internal,
+    ]);
+    $revision = graphRevisionReader($member, $seed['org']->id);
+    $start = $revision();
+
+    // Swap which unlinked item the member may read: same count and timestamps, different membership.
+    Item::query()->whereKey($hidden->id)->toBase()->update(['visibility' => VisibilityEnum::Internal->value]);
+    Item::query()->whereKey($plain->id)->toBase()->update(['visibility' => VisibilityEnum::Restricted->value]);
+
+    expect($revision())->not->toBe($start);
 });
 
 it('shares the graph request budget between batches and revision checks', function (): void {
