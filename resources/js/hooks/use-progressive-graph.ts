@@ -6,7 +6,9 @@ import type {
 } from '@/lib/brain-force-layout';
 import {
     clearGraph,
+    GRAPH_KEEP_MILLISECONDS,
     graphGeneration,
+    onGraphCleared,
     readGraph,
     saveGraph,
     type StoredGraph,
@@ -194,7 +196,38 @@ export function useProgressiveGraph(
         };
     }, [initial, stop]);
 
-    /** Drops the snapshot and loads the brain again through the batch endpoint. */
+    // Forgotten here or in another tab (sign-out, a write, a scope change): leave the screen too.
+    useEffect(
+        () =>
+            onGraphCleared(() => {
+                active.current?.abort();
+                setState(null);
+                setDropped(initial);
+            }),
+        [initial],
+    );
+
+    // A snapshot from memory leaves the screen when it expires, even while the page stays open.
+    const restoredAt = stream?.isRestored ? stream.loadedAt : null;
+    useEffect(() => {
+        if (restoredAt === null) {
+            return;
+        }
+
+        const timer = window.setTimeout(
+            () => {
+                active.current?.abort();
+                setState(null);
+                setDropped(initial);
+                clearGraph();
+            },
+            Math.max(0, restoredAt + GRAPH_KEEP_MILLISECONDS - Date.now()),
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [restoredAt, initial]);
+
+    /** Drops the snapshot and loads the brain again from its first batch. */
     function refresh(): void {
         if (active.current !== null) {
             return;
@@ -221,8 +254,10 @@ export function useProgressiveGraph(
         const loadedAt = current?.loadedAt ?? Date.now();
         const isRestored = current?.isRestored ?? false;
         const since = graphGeneration();
+        // A refresh rereads the first batch too, instead of trusting the page's copy of it.
         let streamed =
-            current?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
+            current?.streamed ??
+            (isWholeBrainBatch && !isFresh ? initial : EMPTY_BATCH);
         let displayed = current?.displayed ?? initial;
         const hasInitialSelection =
             !isWholeBrainBatch && initial.nodes.length > 0;
@@ -318,7 +353,7 @@ export function useProgressiveGraph(
             (isWholeBrainBatch && initial.nextCursor === null),
         hasFailed: stream?.hasFailed ?? false,
         /** When a snapshot from the session's memory is shown, the time it was loaded. */
-        restoredAt: stream?.isRestored ? stream.loadedAt : null,
+        restoredAt,
         start: () => start(),
         refresh,
         stop,

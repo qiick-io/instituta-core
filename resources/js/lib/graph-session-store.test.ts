@@ -4,9 +4,11 @@ import type { GraphBatch } from '@/hooks/use-progressive-graph';
 import {
     clearGraph,
     forgetOnSessionChange,
+    GRAPH_SESSION_CHANNEL,
     GRAPH_KEEP_MILLISECONDS,
     graphGeneration,
     graphStoreKey,
+    onGraphCleared,
     readGraph,
     saveGraph,
 } from '@/lib/graph-session-store';
@@ -111,5 +113,35 @@ describe('graph session store', () => {
             since,
         );
         expect(readGraph(key)).toBeNull();
+    });
+
+    it('tells a mounted view when the graph is forgotten', () => {
+        save();
+        const cleared = vi.fn();
+        const stopListening = onGraphCleared(cleared);
+
+        clearGraph();
+        stopListening();
+        clearGraph();
+
+        expect(cleared).toHaveBeenCalledTimes(1);
+    });
+
+    it('forgets the graph when another tab signs out or invalidates, without sending data', async () => {
+        const key = save();
+        const cleared = vi.fn();
+        const stopListening = onGraphCleared(cleared);
+        const otherTab = new BroadcastChannel(GRAPH_SESSION_CHANNEL);
+        const received: unknown[] = [];
+        otherTab.onmessage = (event) => received.push(event.data);
+
+        otherTab.postMessage('clear');
+        await vi.waitFor(() => expect(cleared).toHaveBeenCalled());
+        expect(readGraph(key)).toBeNull();
+
+        clearGraph();
+        await vi.waitFor(() => expect(received).toEqual(['clear']));
+        stopListening();
+        otherTab.close();
     });
 });

@@ -11,6 +11,7 @@ use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
@@ -318,9 +319,12 @@ function countGraphRequests(AwaitableWebpage|PendingAwaitablePage $page): void
     $page->script(<<<'JS'
         () => {
             const fetchPage = window.fetch;
-            const counts = window.graphRequests = { batch: 0 };
+            const counts = window.graphRequests = { batch: 0, urls: [] };
             window.fetch = (input, options) => {
-                if (typeof input === 'string' && input.startsWith('/graph/batch?')) counts.batch++;
+                if (typeof input === 'string' && input.startsWith('/graph/batch?')) {
+                    counts.batch++;
+                    counts.urls.push(input);
+                }
                 return fetchPage(input, options);
             };
         }
@@ -978,3 +982,67 @@ it('drops the streamed graph when a batch rejects the session or scope', functio
         ->assertPresent('header button[aria-label="Load the whole brain"]')
         ->assertNoJavaScriptErrors();
 })->with(['scope changed' => 409, 'signed out' => 401, 'no perimeter' => 404, 'access withdrawn' => 403]);
+
+it('drops a snapshot on screen when it expires while the page stays open', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    loadWholeGraph($page);
+
+    // Come back a second and a half before the snapshot expires, then stay on the page.
+    $page->script('() => { const now = Date.now; Date.now = () => now() + 10 * 60 * 1000 - 1500; }');
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertSee('Loaded at')
+        ->wait(2.5)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertDontSee('Loaded at')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('drops a snapshot on screen when another tab signs out or invalidates it', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    loadWholeGraph($page);
+    revisitGraph($page)->assertPresent('canvas[data-node-count="203"]')->assertSee('Loaded at');
+
+    // Another tab of this browser announces that the kept graph must go; no graph data travels.
+    $page->script("() => new BroadcastChannel('instituta-graph-session').postMessage('clear')");
+    $page->assertPresent('canvas[data-node-count="2"]')
+        ->assertDontSee('Loaded at');
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNoJavaScriptErrors();
+});
+
+it('rereads the first product batch on Refresh instead of continuing from the old cursor', function (): void {
+    $seed = graphBrowserSeed();
+    $company = Company::factory()->client()->create(['organisation_id' => $seed['org']->id, 'name' => 'Acme Client']);
+    $product = Product::factory()->create(['company_id' => $company->id, 'name' => 'Portal', 'inherits_from_parent' => false]);
+    $scope = ['organisation_id' => $seed['org']->id, 'company_id' => $company->id, 'product_id' => $product->id];
+    $source = Source::factory()->create([...$scope, 'scope_type' => ScopeTypeEnum::Product]);
+    Item::factory()->count(BrainGraphService::NODE_PAGE_SIZE + 3)
+        ->sequence(fn (Sequence $sequence): array => ['path' => "portal/item-{$sequence->index}.md"])
+        ->create([...$scope, 'source_id' => $source->id, 'area' => 'notes']);
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode()
+        ->click('[data-test="scope-switcher"]')
+        ->click('[role="menuitemradio"]:has-text("Portal")')
+        ->assertPresent('canvas[data-node-count="200"]');
+    countGraphRequests($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript('() => window.graphRequests.batch', 1);
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->click('button:has-text("Refresh")')
+        ->assertScript('() => window.graphRequests.batch', 3)
+        ->assertPresent('canvas[data-node-count="203"]')
+        ->assertScript("() => !new URL(window.graphRequests.urls[1], location.origin).searchParams.get('after')")
+        ->assertScript("() => Boolean(new URL(window.graphRequests.urls[2], location.origin).searchParams.get('after'))")
+        ->assertNoJavaScriptErrors();
+});

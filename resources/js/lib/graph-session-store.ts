@@ -23,6 +23,14 @@ let stored: StoredGraph | null = null;
 /** Bumped on every invalidation, so a stream started before it can no longer save. */
 let generation = 0;
 let lastPageKey: string | null | undefined;
+const listeners = new Set<() => void>();
+
+/** Carries only "forget it" between this browser's tabs, never graph data. */
+export const GRAPH_SESSION_CHANNEL = 'instituta-graph-session';
+const channel =
+    typeof BroadcastChannel === 'undefined'
+        ? null
+        : new BroadcastChannel(GRAPH_SESSION_CHANNEL);
 
 /** The user and the whole perimeter (organisation principal, scope, role and limits) own the graph. */
 export function graphStoreKey(
@@ -55,7 +63,9 @@ export function readGraph(
     }
 
     if (now - stored.loadedAt >= GRAPH_KEEP_MILLISECONDS) {
-        clearGraph();
+        // Read during render: forget it quietly, nothing on screen shows an expired entry.
+        stored = null;
+        generation++;
 
         return null;
     }
@@ -70,9 +80,31 @@ export function saveGraph(entry: StoredGraph, since: number): void {
     }
 }
 
-export function clearGraph(): void {
+/** Called when the kept graph is forgotten here or in another tab, so a mounted view can drop it. */
+export function onGraphCleared(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => listeners.delete(listener);
+}
+
+function forget(): void {
     stored = null;
     generation++;
+    listeners.forEach((listener) => listener());
+}
+
+/** Forgets the kept graph in this tab and tells the browser's other tabs to do the same. */
+export function clearGraph(): void {
+    forget();
+    channel?.postMessage('clear');
+}
+
+if (channel !== null) {
+    channel.onmessage = (event: MessageEvent) => {
+        if (event.data === 'clear') {
+            forget();
+        }
+    };
 }
 
 /** Sign-out, session end and an organisation or scope switch all arrive as a page with another key. */
