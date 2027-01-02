@@ -1,9 +1,18 @@
 import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     BrainGraphEdgeInput,
     BrainGraphNodeInput,
 } from '@/lib/brain-force-layout';
+import {
+    clearGraph,
+    GRAPH_KEEP_MILLISECONDS,
+    graphGeneration,
+    onGraphCleared,
+    readGraph,
+    saveGraph,
+    type StoredGraph,
+} from '@/lib/graph-session-store';
 import { batch as graphBatch } from '@/routes/graph';
 
 export type GraphBatch = {
@@ -16,6 +25,14 @@ export type GraphBatch = {
 const BATCH_PAUSE_MILLISECONDS = 200;
 const DEFAULT_RETRY_PAUSE_MILLISECONDS = 1_000;
 const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
+
+/**
+ * Signed out, access withdrawn, no perimeter any more, or the session now has another scope:
+ * the kept graph is not theirs.
+ */
+function isSessionRejection(status: number): boolean {
+    return [401, 403, 404, 409].includes(status);
+}
 
 const EMPTY_BATCH: GraphBatch = {
     nodes: [],
@@ -92,6 +109,10 @@ function mergeBatches(first: GraphBatch, second: GraphBatch): GraphBatch {
 
 type LoadState = {
     initial: GraphBatch;
+    /** Epoch milliseconds when the load began. */
+    loadedAt: number;
+    /** Shown from the session's memory rather than loaded on this visit. */
+    isRestored: boolean;
     streamed: GraphBatch;
     displayed: GraphBatch;
     isLoading: boolean;
@@ -99,16 +120,66 @@ type LoadState = {
     hasFailed: boolean;
 };
 
-/** Keeps one live background request, preserving completed batches on Stop or Retry. */
+/** A kept stream shows over the page's first batch, like a stream that was stopped here. */
+function restoredState(
+    initial: GraphBatch,
+    isWholeBrainBatch: boolean,
+    entry: StoredGraph,
+): LoadState {
+    const hasInitialSelection = !isWholeBrainBatch && initial.nodes.length > 0;
+
+    return {
+        initial,
+        loadedAt: entry.loadedAt,
+        isRestored: true,
+        streamed: entry.streamed,
+        displayed:
+            entry.hasFinished || !hasInitialSelection
+                ? entry.streamed
+                : mergeBatches(initial, entry.streamed),
+        isLoading: false,
+        hasFinished: entry.hasFinished,
+        hasFailed: false,
+    };
+}
+
+type GraphSession = {
+    /** From graphStoreKey(); null keeps nothing. */
+    key: string | null;
+    /** Filtered and focused views show their own server selection instead of the kept stream. */
+    canRestore: boolean;
+};
+
+/**
+ * Keeps one live background request, preserving completed batches on Stop or Retry.
+ * The loaded stream stays in memory for a short time, so returning to the page shows that
+ * snapshot with the time it was loaded; Refresh reads it again.
+ */
 export function useProgressiveGraph(
     initial: GraphBatch,
     scopeId: string | null,
     isWholeBrainBatch: boolean,
+    session: GraphSession,
 ) {
     const [state, setState] = useState<LoadState | null>(null);
+    // The page batch whose kept snapshot was dropped, so it is not shown again.
+    const [dropped, setDropped] = useState<GraphBatch | null>(null);
     const active = useRef<AbortController | null>(null);
     const retryAt = useRef(0);
-    const stream = state?.initial === initial ? state : null;
+    const { key, canRestore } = session;
+    const restored = useMemo(() => {
+        const entry = canRestore ? readGraph(key) : null;
+
+        return entry === null
+            ? null
+            : restoredState(initial, isWholeBrainBatch, entry);
+    }, [initial, isWholeBrainBatch, key, canRestore]);
+    const stream =
+        state?.initial === initial
+            ? state
+            : dropped === initial
+              ? null
+              : restored;
 
     const stop = useCallback((): void => active.current?.abort(), []);
 
@@ -125,11 +196,54 @@ export function useProgressiveGraph(
         };
     }, [initial, stop]);
 
-    async function start(): Promise<void> {
+    // Forgotten here or in another tab (sign-out, a write, a scope change): leave the screen too.
+    useEffect(
+        () =>
+            onGraphCleared(() => {
+                active.current?.abort();
+                setState(null);
+                setDropped(initial);
+            }),
+        [initial],
+    );
+
+    // A snapshot from memory leaves the screen when it expires, even while the page stays open.
+    const restoredAt = stream?.isRestored ? stream.loadedAt : null;
+    useEffect(() => {
+        if (restoredAt === null) {
+            return;
+        }
+
+        const timer = window.setTimeout(
+            () => {
+                active.current?.abort();
+                setState(null);
+                setDropped(initial);
+                clearGraph();
+            },
+            Math.max(0, restoredAt + GRAPH_KEEP_MILLISECONDS - Date.now()),
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [restoredAt, initial]);
+
+    /** Drops the snapshot and loads the brain again from its first batch. */
+    function refresh(): void {
+        if (active.current !== null) {
+            return;
+        }
+
+        clearGraph();
+        setDropped(initial);
+        void start(true);
+    }
+
+    async function start(isFresh = false): Promise<void> {
+        const current = isFresh ? null : stream;
         if (
             active.current !== null ||
             scopeId === null ||
-            stream?.hasFinished
+            current?.hasFinished
         ) {
             return;
         }
@@ -137,17 +251,34 @@ export function useProgressiveGraph(
         const controller = new AbortController();
         active.current = controller;
         const { signal } = controller;
+        const loadedAt = current?.loadedAt ?? Date.now();
+        const isRestored = current?.isRestored ?? false;
+        const since = graphGeneration();
+        // A refresh rereads the first batch too, instead of trusting the page's copy of it.
         let streamed =
-            stream?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
-        let displayed = stream?.displayed ?? initial;
+            current?.streamed ??
+            (isWholeBrainBatch && !isFresh ? initial : EMPTY_BATCH);
+        let displayed = current?.displayed ?? initial;
         const hasInitialSelection =
             !isWholeBrainBatch && initial.nodes.length > 0;
         let hasFinished = false;
         let hasFailed = false;
+        let isRejected = false;
 
         function publish(isLoading: boolean): void {
+            // After an invalidation this load's batches belong to nobody: keep them off screen too.
+            if (since !== graphGeneration()) {
+                return;
+            }
+
+            if (key !== null) {
+                saveGraph({ key, loadedAt, streamed, hasFinished }, since);
+            }
+
             setState({
                 initial,
+                loadedAt,
+                isRestored,
                 streamed,
                 displayed,
                 isLoading,
@@ -180,6 +311,10 @@ export function useProgressiveGraph(
                     continue;
                 }
 
+                if (isSessionRejection(response.status)) {
+                    isRejected = true;
+                }
+
                 if (!response.ok) {
                     throw new Error('Graph batch failed');
                 }
@@ -201,8 +336,16 @@ export function useProgressiveGraph(
         } catch {
             hasFailed = !signal.aborted;
         } finally {
-            active.current = null;
-            publish(false);
+            if (active.current === controller) {
+                active.current = null;
+            }
+
+            if (isRejected) {
+                // Drop what this session streamed; the clear listener takes it off screen.
+                clearGraph();
+            } else {
+                publish(false);
+            }
         }
     }
 
@@ -215,7 +358,10 @@ export function useProgressiveGraph(
             stream?.hasFinished ??
             (isWholeBrainBatch && initial.nextCursor === null),
         hasFailed: stream?.hasFailed ?? false,
-        start,
+        /** When a snapshot from the session's memory is shown, the time it was loaded. */
+        restoredAt,
+        start: () => start(),
+        refresh,
         stop,
     };
 }

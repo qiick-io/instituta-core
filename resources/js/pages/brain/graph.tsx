@@ -14,7 +14,10 @@ import {
     FirstSourceSyncStatus,
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
-import { GraphLoadControls } from '@/components/brain/graph-load-controls';
+import {
+    GraphLoadControls,
+    GraphSnapshotNotice,
+} from '@/components/brain/graph-load-controls';
 import { GraphScene } from '@/components/brain/graph-scene';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
@@ -30,6 +33,7 @@ import AppLayout from '@/layouts/app-layout';
 import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { legendColour } from '@/lib/brain-graph-render';
+import { graphStoreKey } from '@/lib/graph-session-store';
 import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 
@@ -164,14 +168,24 @@ export default function BrainGraph({
     view,
 }: Props) {
     const { t } = useTranslation();
-    const canSeeGaps = usePage().props.instituta.perimeter?.role === 'owner';
+    const { auth, instituta } = usePage().props;
+    const canSeeGaps = instituta.perimeter?.role === 'owner';
     const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
     const [isGrouped, setIsGrouped] = useState(
         view.layout === 'constellations',
     );
     const [colourBy, setColourBy] = useState(view.colour);
-    const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch);
+    const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch, {
+        key: graphStoreKey(auth.user?.id, instituta.perimeter),
+        // Focused links and filters keep their own server selection.
+        canRestore:
+            focus === null &&
+            view.to === null &&
+            collectionQuery.search === '' &&
+            collectionQuery.areas.length === 0 &&
+            collectionQuery.review.length === 0,
+    });
     const areas = useMemo(() => Object.keys(areaCounts), [areaCounts]);
     const totalCount = Object.values(areaCounts).reduce(
         (total, count) => total + count,
@@ -289,13 +303,20 @@ export default function BrainGraph({
                     ) : undefined
                 }
                 subheader={
-                    firstSync || stream.hasFailed ? (
+                    firstSync || stream.hasFailed || stream.restoredAt ? (
                         <>
                             {firstSync ? (
                                 <FirstSourceSyncStatus
                                     key={firstSync.id}
                                     sync={firstSync}
                                     contentProps={GRAPH_CONTENT_PROPS}
+                                />
+                            ) : null}
+                            {stream.restoredAt ? (
+                                <GraphSnapshotNotice
+                                    loadedAt={stream.restoredAt}
+                                    isLoading={stream.isLoading}
+                                    onRefresh={stream.refresh}
                                 />
                             ) : null}
                             {stream.hasFailed ? (

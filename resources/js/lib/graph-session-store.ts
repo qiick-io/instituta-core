@@ -1,0 +1,133 @@
+import type { Page } from '@inertiajs/core';
+import { router } from '@inertiajs/react';
+import type { GraphBatch } from '@/hooks/use-progressive-graph';
+import type { InstitutaPerimeter } from '@/types/instituta';
+
+/** A kept graph is a snapshot, not live data, so it expires quickly. */
+export const GRAPH_KEEP_MILLISECONDS = 10 * 60 * 1_000;
+
+export type StoredGraph = {
+    key: string;
+    /** Epoch milliseconds when the load began; shown as "Loaded at" and used for expiry. */
+    loadedAt: number;
+    streamed: GraphBatch;
+    hasFinished: boolean;
+};
+
+/**
+ * Memory only, never storage: a shared browser must not keep one person's brain after sign-out,
+ * and a full reload starts again from the overview. No server marker exists, so every refresh
+ * or continued load reads through the perimeter-checked batch endpoint.
+ */
+let stored: StoredGraph | null = null;
+/** Bumped on every invalidation, so a stream started before it can no longer save. */
+let generation = 0;
+let lastPageKey: string | null | undefined;
+const listeners = new Set<() => void>();
+
+/** Carries only "forget it" between this browser's tabs, never graph data. */
+export const GRAPH_SESSION_CHANNEL = 'instituta-graph-session';
+const channel =
+    typeof BroadcastChannel === 'undefined'
+        ? null
+        : new BroadcastChannel(GRAPH_SESSION_CHANNEL);
+
+/** The user and the whole perimeter (organisation principal, scope, role and limits) own the graph. */
+export function graphStoreKey(
+    userId: string | null | undefined,
+    perimeter: InstitutaPerimeter | null | undefined,
+): string | null {
+    return userId && perimeter ? JSON.stringify([userId, perimeter]) : null;
+}
+
+function keyOf(page: Page): string | null {
+    const props = page.props as {
+        auth?: { user?: { id?: string } | null };
+        instituta?: { perimeter?: InstitutaPerimeter | null };
+    };
+
+    return graphStoreKey(props.auth?.user?.id, props.instituta?.perimeter);
+}
+
+export function graphGeneration(): number {
+    return generation;
+}
+
+/** The kept graph for this key, unless it expired. */
+export function readGraph(
+    key: string | null,
+    now = Date.now(),
+): StoredGraph | null {
+    if (key === null || stored?.key !== key) {
+        return null;
+    }
+
+    if (now - stored.loadedAt >= GRAPH_KEEP_MILLISECONDS) {
+        // Read during render: forget it quietly, nothing on screen shows an expired entry.
+        stored = null;
+        generation++;
+
+        return null;
+    }
+
+    return stored;
+}
+
+/** Ignored when the store was invalidated after the caller read graphGeneration(). */
+export function saveGraph(entry: StoredGraph, since: number): void {
+    if (since === generation) {
+        stored = entry;
+    }
+}
+
+/** Called when the kept graph is forgotten here or in another tab, so a mounted view can drop it. */
+export function onGraphCleared(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => listeners.delete(listener);
+}
+
+function forget(): void {
+    stored = null;
+    generation++;
+    listeners.forEach((listener) => listener());
+}
+
+/** Forgets the kept graph in this tab and tells the browser's other tabs to do the same. */
+export function clearGraph(): void {
+    forget();
+    channel?.postMessage('clear');
+}
+
+if (channel !== null) {
+    channel.onmessage = (event: MessageEvent) => {
+        if (event.data === 'clear') {
+            forget();
+        }
+    };
+}
+
+/** Sign-out, session end and an organisation or scope switch all arrive as a page with another key. */
+export function forgetOnSessionChange(page: Page): void {
+    const key = keyOf(page);
+
+    if (
+        (lastPageKey !== undefined && key !== lastPageKey) ||
+        (stored !== null && stored.key !== key)
+    ) {
+        clearGraph();
+    }
+
+    lastPageKey = key;
+}
+
+// Inertia skips `navigate` when a visit replaces the current URL, such as the scope switch
+// redirecting back, so successful visits are watched too.
+router.on('navigate', (event) => forgetOnSessionChange(event.detail.page));
+router.on('success', (event) => forgetOnSessionChange(event.detail.page));
+// Any write this user makes in the session can change the brain, so the snapshot goes.
+router.on('before', (event) => {
+    if (event.detail.visit.method !== 'get') {
+        clearGraph();
+    }
+});
