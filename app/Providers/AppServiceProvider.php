@@ -7,7 +7,7 @@ namespace App\Providers;
 use App\Console\QueueResumeCommand;
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
-use App\Database\ReviewMySqlConnection;
+use App\Database\ReadRecoveringMySqlConnection;
 use App\Enums\EmailTemplateTypeEnum;
 use App\Http\Client\OutboundHttpFactory;
 use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
@@ -130,7 +130,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, $config) => new ReviewMySqlConnection($pdo, $database, $prefix, $config));
+        Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, $config) => new ReadRecoveringMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
         $this->app->extend(ResumeCommand::class, fn (): ResumeCommand => new QueueResumeCommand);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(

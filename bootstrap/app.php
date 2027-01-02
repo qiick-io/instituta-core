@@ -138,6 +138,8 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (Throwable $exception, Request $request) {
             return RenderHttpErrorResponse::renderUnexpected($exception, $request);
         });
+
+        $exceptions->respond(fn (Response $response, Throwable $exception, Request $request): Response => RenderHttpErrorResponse::forInertia($response, $request));
     })->create();
 
 $application->singleton(ExceptionHandler::class, DatabaseRedactingExceptionHandler::class);

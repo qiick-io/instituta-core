@@ -25,7 +25,7 @@ final class DatabaseRedactingExceptionHandler extends Handler
                 return;
             }
 
-            $exception = new RedactedDatabaseException($cause);
+            $exception = new RedactedDatabaseException($cause, $exception);
         }
 
         parent::reportThrowable($exception);

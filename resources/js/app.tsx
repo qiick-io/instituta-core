@@ -1,5 +1,6 @@
 import { createInertiaApp, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
+import { FlashToasts } from '@/components/flash-toasts';
 import { IdentityConfirmation } from '@/components/identity-confirmation';
 import { PhoneRegistrationCheck } from '@/components/phone-registration-check';
 import { Toaster } from '@/components/ui/sonner';
@@ -9,6 +10,7 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import { initializeTextPreferences } from '@/hooks/use-text-display-preferences';
 import { initI18n } from '@/lib/i18n';
 import { identityHttpClient } from '@/lib/identity-confirmation';
+import { installNonInertiaErrorToast } from '@/lib/non-inertia-error';
 import { installPrivateInertiaHistoryGuard } from '@/lib/private-inertia-history';
 import { routeProgress } from '@/lib/route-progress';
 
@@ -26,6 +28,7 @@ function IdentityLayout({ children }: { children: ReactNode }) {
 }
 
 installPrivateInertiaHistoryGuard(() => router.clearHistory());
+installNonInertiaErrorToast();
 
 // Pages wrap themselves in AppLayout / AuthLayout / SettingsLayout, as in externa-core and
 // excubia-app. A persistent layout fed through setLayoutProps re-rendered pages in a loop
@@ -42,6 +45,8 @@ void createInertiaApp({
             <TooltipProvider delayDuration={0}>
                 {app}
                 <Toaster />
+                {/* Every layout, so a toast flashed before a redirect to sign-in still shows. */}
+                <FlashToasts />
             </TooltipProvider>
         );
     },
