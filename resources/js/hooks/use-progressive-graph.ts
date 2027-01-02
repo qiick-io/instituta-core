@@ -25,10 +25,16 @@ const BATCH_PAUSE_MILLISECONDS = 200;
 const DEFAULT_RETRY_PAUSE_MILLISECONDS = 1_000;
 const MAX_TIMEOUT_MILLISECONDS = 2_147_483_647;
 
-/** Signed out, access withdrawn, or the session now has another scope: the kept graph is not theirs. */
+/**
+ * Signed out, access withdrawn, no perimeter any more, or the session now has another scope:
+ * the kept graph is not theirs.
+ */
 function isSessionRejection(status: number): boolean {
-    return status === 401 || status === 403 || status === 409;
+    return [401, 403, 404, 409].includes(status);
 }
+
+/** Abort reason that tells a running stream to drop its batches instead of keeping them. */
+const SESSION_REJECTED = 'graph-session-rejected';
 
 const EMPTY_BATCH: GraphBatch = {
     nodes: [],
@@ -105,7 +111,7 @@ function mergeBatches(first: GraphBatch, second: GraphBatch): GraphBatch {
 
 type LoadState = {
     initial: GraphBatch;
-    revision: string;
+    revision: string | null;
     streamed: GraphBatch;
     displayed: GraphBatch;
     isLoading: boolean;
@@ -183,6 +189,13 @@ export function useProgressiveGraph(
             return;
         }
 
+        // The server disabled reuse, for example above the item limit: load fresh without a hint.
+        if (revision === null) {
+            discardGraph(entry);
+
+            return;
+        }
+
         if (entry.revision !== revision) {
             discardGraph(entry);
             setIsOutdated(true);
@@ -204,7 +217,9 @@ export function useProgressiveGraph(
         })
             .then(async (response) => {
                 if (isSessionRejection(response.status)) {
+                    active.current?.abort(SESSION_REJECTED);
                     clearGraph();
+                    setState(null);
 
                     return;
                 }
@@ -222,7 +237,9 @@ export function useProgressiveGraph(
                     return;
                 }
 
-                if (current.revision === entry.revision) {
+                if (current.revision === null) {
+                    discardGraph(entry);
+                } else if (current.revision === entry.revision) {
                     setState(adopt);
                 } else {
                     discardGraph(entry);
@@ -247,7 +264,8 @@ export function useProgressiveGraph(
         const controller = new AbortController();
         active.current = controller;
         const { signal } = controller;
-        const loadRevision = stream?.revision ?? revision ?? '';
+        // Without a revision the server does not allow reuse, so nothing is kept.
+        const loadRevision = stream?.revision ?? revision;
         const since = graphGeneration();
         let streamed =
             stream?.streamed ?? (isWholeBrainBatch ? initial : EMPTY_BATCH);
@@ -259,7 +277,7 @@ export function useProgressiveGraph(
         let isRejected = false;
 
         function publish(isLoading: boolean): void {
-            if (key !== null) {
+            if (key !== null && loadRevision !== null) {
                 saveGraph(
                     { key, revision: loadRevision, streamed, hasFinished },
                     since,
@@ -328,7 +346,7 @@ export function useProgressiveGraph(
             hasFailed = !signal.aborted;
         } finally {
             active.current = null;
-            if (isRejected) {
+            if (isRejected || signal.reason === SESSION_REJECTED) {
                 // Drop what this session streamed instead of keeping it on screen or in memory.
                 clearGraph();
                 setState(null);

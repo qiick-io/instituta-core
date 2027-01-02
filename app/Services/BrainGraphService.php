@@ -29,8 +29,6 @@ final class BrainGraphService
 
     public const int NEIGHBOUR_LIMIT = 24;
 
-    public const int REVISION_CHUNK_SIZE = 1000;
-
     /**
      * Start with the requested filters or the visible neighbourhood of the linked endpoints.
      *
@@ -152,38 +150,6 @@ final class BrainGraphService
             nextCursor: $hasMore ? $items->last()->id : null,
             hasTruncatedEdges: count($edgeRows) > self::EDGE_LIMIT,
         );
-    }
-
-    /**
-     * A fingerprint of the graph this perimeter can read: every readable item with the fields the
-     * stream draws, every link between readable items, and the open proposals. It is derived from
-     * the readable set itself, so membership changes count and nothing outside the perimeter does.
-     * Rows are read in keyset chunks, so memory stays bounded however large the brain grows.
-     * shortcut: open gap counts on owner nodes are not covered, add them if stale gap badges matter.
-     */
-    public function revision(PerimeterData $perimeter): string
-    {
-        $fingerprint = hash_init('xxh128');
-        $visible = $this->visibleItems($perimeter);
-        $items = $this->graphItems($visible)->toBase()
-            ->select(['items.id', 'items.title', 'items.area', 'items.status', 'items.content_hash', 'items.updated_at']);
-        foreach ($items->lazyById(self::REVISION_CHUNK_SIZE, 'items.id', 'id') as $item) {
-            hash_update($fingerprint, implode("\x1f", ['item', ...array_map(strval(...), (array) $item)])."\n");
-        }
-
-        $ids = (clone $visible)->select('items.id');
-        $links = ItemLink::query()->toBase()->select(['id', 'from_item_id', 'to_item_id'])
-            ->whereColumn('from_item_id', '<>', 'to_item_id')
-            ->whereIn('from_item_id', clone $ids)->whereIn('to_item_id', $ids);
-        foreach ($links->lazyById(self::REVISION_CHUNK_SIZE) as $link) {
-            hash_update($fingerprint, implode("\x1f", ['link', ...array_map(strval(...), (array) $link)])."\n");
-        }
-
-        $proposals = Proposal::query()->visibleIn($perimeter)->where('status', ProposalStatusEnum::Open)->toBase()
-            ->selectRaw('count(*) as proposal_count, max(updated_at) as last_updated_at')->first();
-        hash_update($fingerprint, (string) json_encode($proposals));
-
-        return hash_final($fingerprint);
     }
 
     /** @return array<string, int> Area counts use the same eligibility as the item stream. */
