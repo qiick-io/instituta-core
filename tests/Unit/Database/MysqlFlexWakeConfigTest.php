@@ -142,7 +142,50 @@ it('retries only selects whose calls are known to be side-effect free', function
     'is free lock' => ['select is_free_lock(?)', false],
     'benchmark' => ['select benchmark(1000, md5(1))', false],
     'unknown function' => ['select refresh_counts() from items', false],
+    'stored function named like a built-in' => ['select instituta.count(id) from items', false],
+    'quoted stored function named like a built-in' => ['select `instituta` . `count` (id) from items', false],
+    'session variable assignment' => ['select @total := count(*) from items', false],
+    'select into a session variable' => ['select id into @gap from items', false],
+    'session variable read' => ['select @gap', false],
+    'at sign in a literal' => ["select id from users where email = 'owner@example.test'", true],
 ]);
+
+it('decides by the driver code alone when the driver reports one', function (): void {
+    app()->instance('request', Request::create('/graph'));
+    Sleep::fake();
+    $connection = app('db')->connection('mysql');
+    $query = 'select id from gap_reports';
+    $message = "SQLSTATE[42S02]: Base table or view not found: 1146 Table 'instituta.server has gone away' doesn't exist";
+    $pdo = Mockery::mock(PDO::class);
+    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow(mysqlDisconnect(1146, $message));
+    $connection->setPdo($pdo);
+    $connection->setReconnector(static fn () => throw new LogicException('Unexpected reconnect.'));
+
+    expect(fn () => $connection->selectOne($query))->toThrow(QueryException::class)
+        ->and($connection->getRawPdo())->toBe($pdo);
+    Sleep::assertNeverSlept();
+});
+
+it('falls back to the driver message only when the driver reports no code', function (): void {
+    app()->instance('request', Request::create('/graph'));
+    Sleep::fake();
+    $connection = app('db')->connection('mysql');
+    $query = 'select id from gap_reports';
+    $interruption = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+    $stalePdo = Mockery::mock(PDO::class);
+    $stalePdo->shouldReceive('prepare')->with($query)->once()->andThrow($interruption);
+    $connection->setPdo($stalePdo);
+    $statement = Mockery::mock(PDOStatement::class);
+    $statement->shouldReceive('setFetchMode')->once()->andReturnTrue();
+    $statement->shouldReceive('execute')->once()->andReturnTrue();
+    $statement->shouldReceive('fetchAll')->once()->andReturn([(object) ['id' => 'recovered']]);
+    $replacementPdo = Mockery::mock(PDO::class);
+    $replacementPdo->shouldReceive('prepare')->with($query)->once()->andReturn($statement);
+    $connection->setReconnector(static fn () => $connection->setPdo($replacementPdo));
+
+    expect($connection->selectOne($query)?->id)->toBe('recovered');
+    Sleep::assertSleptTimes(1);
+});
 
 it('does not treat a failure as a lost connection because its SQL contains the wording', function (): void {
     app()->instance('request', Request::create('/graph'));

@@ -46,10 +46,13 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
     /** @param array<int|string, mixed> $bindings */
     protected function tryAgainIfCausedByLostConnection(QueryException $exception, $query, $bindings, Closure $callback): mixed
     {
-        // The driver error only: the QueryException message also holds the SQL, which may contain the wording.
+        // A driver code decides alone. Only without one does the driver message count: the QueryException
+        // message also holds the SQL, and a table name can contain the wording.
+        $driverCode = $exception->errorInfo[1] ?? null;
         $driverError = $exception->getPrevious();
-        $isLostConnection = in_array($exception->errorInfo[1] ?? null, [self::SERVER_GONE_AWAY, self::LOST_CONNECTION_DURING_QUERY], true)
-            || ($driverError !== null && $this->causedByLostConnection($driverError));
+        $isLostConnection = is_int($driverCode)
+            ? in_array($driverCode, [self::SERVER_GONE_AWAY, self::LOST_CONNECTION_DURING_QUERY], true)
+            : $driverError !== null && $this->causedByLostConnection($driverError);
         if (! $isLostConnection || $this->reconnecting) {
             throw $exception;
         }
@@ -78,7 +81,10 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
         // so a quoted stored function such as `db`.`fn`() is still refused.
         $code = (string) preg_replace('/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/s', '?', $query);
         $code = (string) preg_replace('/`[^`]*`/', 'quoted_name', $code);
-        if (preg_match('/\A\s*select\s/i', $code) !== 1 || preg_match(self::NOT_READ_ONLY, $code) === 1) {
+        // A qualified name before "(" is a stored function even when its last part looks built in, and
+        // "@" assigns or reads a session variable.
+        if (preg_match('/\A\s*select\s/i', $code) !== 1 || preg_match(self::NOT_READ_ONLY, $code) === 1
+            || str_contains($code, '@') || preg_match('/\.\s*[a-z_][a-z0-9_$]*\s*\(/i', $code) === 1) {
             return false;
         }
 

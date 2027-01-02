@@ -37,6 +37,9 @@ final class RenderHttpErrorResponse
 
     private const int SESSION_EXPIRED = 419;
 
+    /** Flash the page holds back: Inertia flash (a new API key, toasts) and the shared notification strings. */
+    private const array HELD_BACK_FLASH = [SessionKey::FLASH_DATA, 'success', 'error', 'warning'];
+
     /** The identity challenge (RequireIdentityConfirmationMiddleware) that the client retries after confirmation. */
     private const int IDENTITY_CHALLENGE = 423;
 
@@ -173,8 +176,9 @@ final class RenderHttpErrorResponse
                     $session->put(SessionKey::FLASH_DATA, $flash);
                 }
 
-                // Nothing flashed was shown, so keep all of it for the next page instead of letting it age out here.
-                $session->reflash();
+                // Keep only what this page held back, for the next page. Validation errors already went out in
+                // the props and must age out as usual.
+                $session->keep(array_values(array_filter(self::HELD_BACK_FLASH, $session->has(...))));
             }
         }
 

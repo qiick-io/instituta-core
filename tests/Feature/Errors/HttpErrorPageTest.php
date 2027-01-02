@@ -342,6 +342,20 @@ test('an inertia request gets the error page for every error status', function (
     'bad gateway' => [502, 500],
 ]);
 
+test('validation errors still on their first page are not renewed by an error page', function (): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->post('/__test/invalid-form', static fn () => back()->withErrors(['name' => 'Enter a name.']));
+    Route::middleware('web')->get('/__test/form', static fn () => Inertia::render('errors/error-page', ['status' => 404, 'homeUrl' => '/']));
+    $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()];
+    $this->actingAs(User::factory()->create());
+
+    // The redirect lands on an error page, which returns the errors in its props.
+    $this->from('/__test/http-error/403')->post('/__test/invalid-form', [], $headers)->assertRedirect('/__test/http-error/403');
+    $this->get('/__test/http-error/403', $headers)->assertStatus(403)->assertJsonPath('props.errors.name', 'Enter a name.');
+    $this->get('/__test/form', $headers)->assertOk()
+        ->assertJsonPath('props.errors', static fn (mixed $errors): bool => empty($errors));
+});
+
 function mysqlGoneAway(): PDOException
 {
     $exception = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
