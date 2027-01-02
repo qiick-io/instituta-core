@@ -247,7 +247,7 @@ test('an error page never carries or uses up session flash such as a new api key
     'page with shared props' => ['/__test/http-error/403'],
 ]);
 
-test('an expired session goes back only to this site and shows the toast on sign-in', function (?string $referer, string $destination): void {
+test('an expired session goes back only to this site and shows the toast on sign-in', function (Closure $referer): void {
     // The real CSRF check, which Laravel skips while running tests.
     app()->bind(PreventRequestForgery::class, static fn ($app): PreventRequestForgery => new class($app, $app['encrypter']) extends PreventRequestForgery
     {
@@ -258,10 +258,10 @@ test('an expired session goes back only to this site and shows the toast on sign
     });
     Route::middleware('web')->post('/__test/csrf-protected', static fn () => response('Unreachable.'));
 
-    $this->withHeaders(array_filter(['X-Inertia' => 'true', 'Referer' => $referer]))
+    $this->withHeaders(['X-Inertia' => 'true', 'Referer' => $referer()])
         ->post('/__test/csrf-protected')
         ->assertStatus(303)
-        ->assertRedirect($destination)
+        ->assertRedirect(route('login'))
         ->assertDontSee('Unreachable.');
 
     $this->get(route('login'), ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()])
@@ -269,9 +269,14 @@ test('an expired session goes back only to this site and shows the toast on sign
         ->assertJsonPath('flash.toast.type', 'error')
         ->assertJsonPath('flash.toast.message', 'Your session expired. Try again.');
 })->with([
-    'foreign referer' => ['https://attacker.example/login', 'http://localhost/login'],
-    'other port' => ['http://localhost:8080/login', 'http://localhost/login'],
-    'same site' => ['http://localhost/login', 'http://localhost/login'],
+    'foreign referer' => [static fn (): string => 'https://attacker.example/login'],
+    // The app URL differs between machines, so build the same-host variants from it.
+    'other port' => [static function (): string {
+        $host = (string) parse_url(route('login'), PHP_URL_HOST);
+
+        return str_replace('://'.$host, '://'.$host.':8080', route('login'));
+    }],
+    'same site' => [static fn (): string => route('login')],
 ]);
 
 test('the retry is offered only when the failed request was a page visit', function (string $method, bool $isRetryable): void {
