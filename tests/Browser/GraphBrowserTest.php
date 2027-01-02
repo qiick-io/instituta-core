@@ -1046,3 +1046,27 @@ it('rereads the first product batch on Refresh instead of continuing from the ol
         ->assertScript("() => Boolean(new URL(window.graphRequests.urls[2], location.origin).searchParams.get('after'))")
         ->assertNoJavaScriptErrors();
 });
+
+it('keeps a partial graph off screen after an invalidation during an active load', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    pauseSecondGraphBatch($page);
+
+    $page->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertPresent('canvas[data-node-count="200"]');
+
+    // Invalidate while the second batch is in flight: its abort and final publish must not bring the 200 back.
+    $page->script("() => new BroadcastChannel('instituta-graph-session').postMessage('clear')");
+    $page->assertScript('() => window.graphBatchTest.aborted', 1)
+        ->wait(1)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertSee('Area overview · 203 items')
+        ->assertPresent('header button[aria-label="Load the whole brain"]')
+        ->assertNotPresent('header button[aria-label="Continue loading"]');
+
+    revisitGraph($page)
+        ->assertPresent('canvas[data-node-count="2"]')
+        ->assertNoJavaScriptErrors();
+});

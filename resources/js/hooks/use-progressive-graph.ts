@@ -266,6 +266,11 @@ export function useProgressiveGraph(
         let isRejected = false;
 
         function publish(isLoading: boolean): void {
+            // After an invalidation this load's batches belong to nobody: keep them off screen too.
+            if (since !== graphGeneration()) {
+                return;
+            }
+
             if (key !== null) {
                 saveGraph({ key, loadedAt, streamed, hasFinished }, since);
             }
@@ -331,12 +336,13 @@ export function useProgressiveGraph(
         } catch {
             hasFailed = !signal.aborted;
         } finally {
-            active.current = null;
+            if (active.current === controller) {
+                active.current = null;
+            }
+
             if (isRejected) {
-                // Drop what this session streamed instead of keeping it on screen or in memory.
+                // Drop what this session streamed; the clear listener takes it off screen.
                 clearGraph();
-                setState(null);
-                setDropped(initial);
             } else {
                 publish(false);
             }
