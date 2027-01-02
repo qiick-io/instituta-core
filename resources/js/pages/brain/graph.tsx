@@ -14,10 +14,7 @@ import {
     FirstSourceSyncStatus,
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
-import {
-    GraphLoadControls,
-    GraphSnapshotNotice,
-} from '@/components/brain/graph-load-controls';
+import { GraphLoadControls } from '@/components/brain/graph-load-controls';
 import { GraphScene } from '@/components/brain/graph-scene';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
@@ -33,7 +30,7 @@ import AppLayout from '@/layouts/app-layout';
 import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { legendColour } from '@/lib/brain-graph-render';
-import { graphStoreKey } from '@/lib/graph-session-store';
+import { graphStoreKey, wasGraphGrouped } from '@/lib/graph-session-store';
 import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 
@@ -172,10 +169,9 @@ export default function BrainGraph({
     const canSeeGaps = instituta.perimeter?.role === 'owner';
     const areaLabel = useAreaLabel();
     const addSource = useAddSource(sourceCreation, 'graph');
-    const [isGrouped, setIsGrouped] = useState(
-        view.layout === 'constellations',
-    );
     const [colourBy, setColourBy] = useState(view.colour);
+    // When this page's own batch was read; a loaded or kept stream has its own time.
+    const [pageLoadedAt] = useState(Date.now);
     const stream = useProgressiveGraph(batch, scopeId, isWholeBrainBatch, {
         key: graphStoreKey(auth.user?.id, instituta.perimeter),
         // Focused links and filters keep their own server selection.
@@ -186,6 +182,12 @@ export default function BrainGraph({
             collectionQuery.areas.length === 0 &&
             collectionQuery.review.length === 0,
     });
+    // A kept brain returns in the layout it was left in, even through a plain /graph link.
+    const [isGrouped, setIsGrouped] = useState(
+        () =>
+            view.layout === 'constellations' ||
+            (stream.restoredAt !== null && wasGraphGrouped(stream.batch.nodes)),
+    );
     const areas = useMemo(() => Object.keys(areaCounts), [areaCounts]);
     const totalCount = Object.values(areaCounts).reduce(
         (total, count) => total + count,
@@ -256,17 +258,27 @@ export default function BrainGraph({
     const hasFinished =
         stream.hasFinished ||
         (!showsOverview && shownCount >= totalCount && !stream.hasStarted);
-    const graphActions =
-        hasGraph && !hasFinished ? (
-            <GraphLoadControls
-                totalCount={totalCount}
-                loadedCount={stream.loadedCount}
-                isLoading={stream.isLoading}
-                hasStarted={stream.hasStarted}
-                onStart={start}
-                onStop={stream.stop}
-            />
-        ) : null;
+    const graphActions = hasGraph ? (
+        <GraphLoadControls
+            totalCount={totalCount}
+            loadedCount={stream.loadedCount}
+            shownText={
+                showsOverview
+                    ? t('brain.graph.overviewCount', { count: totalCount })
+                    : t('brain.graph.shownCount', {
+                          shown: shownCount,
+                          total: totalCount,
+                      })
+            }
+            isLoading={stream.isLoading}
+            hasStarted={stream.hasStarted}
+            hasFinished={hasFinished}
+            loadedAt={stream.loadedAt ?? pageLoadedAt}
+            onStart={start}
+            onStop={stream.stop}
+            onRefresh={stream.refresh}
+        />
+    ) : null;
 
     return (
         <AppLayout
@@ -286,37 +298,20 @@ export default function BrainGraph({
             <PageLayout
                 className="min-h-0"
                 description={
-                    hasGraph ? (
-                        <span role={stream.isLoading ? undefined : 'status'}>
-                            {showsOverview
-                                ? t('brain.graph.overviewCount', {
-                                      count: totalCount,
-                                  })
-                                : t('brain.graph.shownCount', {
-                                      shown: shownCount,
-                                      total: totalCount,
-                                  })}
-                            {stream.batch.hasTruncatedEdges
-                                ? ` ${t('brain.graph.partialLinks')}`
-                                : null}
+                    hasGraph && stream.batch.hasTruncatedEdges ? (
+                        <span role="status">
+                            {t('brain.graph.partialLinks')}
                         </span>
                     ) : undefined
                 }
                 subheader={
-                    firstSync || stream.hasFailed || stream.restoredAt ? (
+                    firstSync || stream.hasFailed ? (
                         <>
                             {firstSync ? (
                                 <FirstSourceSyncStatus
                                     key={firstSync.id}
                                     sync={firstSync}
                                     contentProps={GRAPH_CONTENT_PROPS}
-                                />
-                            ) : null}
-                            {stream.restoredAt ? (
-                                <GraphSnapshotNotice
-                                    loadedAt={stream.restoredAt}
-                                    isLoading={stream.isLoading}
-                                    onRefresh={stream.refresh}
                                 />
                             ) : null}
                             {stream.hasFailed ? (

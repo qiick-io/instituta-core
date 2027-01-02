@@ -10,7 +10,12 @@ import {
     graphStoreKey,
     onGraphCleared,
     readGraph,
+    readGraphCamera,
+    readGraphView,
     saveGraph,
+    saveGraphCamera,
+    saveGraphLayout,
+    wasGraphGrouped,
 } from '@/lib/graph-session-store';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
@@ -62,6 +67,41 @@ function save(loadedAt = Date.now()): string {
 }
 
 describe('graph session store', () => {
+    it('keeps the settled layout and camera of the kept stream until it is forgotten', () => {
+        save();
+        const placed = [{ ...batch, x: 1, y: 2, radius: 6 }] as never[];
+        const other: GraphBatch['nodes'] = [];
+
+        saveGraphLayout(other, placed, null);
+        expect(readGraphView(other)).toBeNull();
+
+        saveGraphLayout(batch.nodes, placed, null);
+        saveGraphCamera(placed, { x: 10, y: 20, k: 0.5 });
+        expect(readGraphView(batch.nodes)?.free).toBe(placed);
+        expect(readGraphCamera(placed)).toEqual({ x: 10, y: 20, k: 0.5 });
+
+        clearGraph();
+        expect(readGraphView(batch.nodes)).toBeNull();
+        expect(readGraphCamera(placed)).toBeNull();
+    });
+
+    it('keeps the camera only for the layout that was on screen', () => {
+        save();
+        const free = [] as never[];
+        const grouped = [] as never[];
+
+        saveGraphLayout(batch.nodes, free, grouped);
+        saveGraphCamera(grouped, { x: 1, y: 2, k: 3 });
+
+        expect(wasGraphGrouped(batch.nodes)).toBe(true);
+        expect(readGraphCamera(grouped)).toEqual({ x: 1, y: 2, k: 3 });
+        expect(readGraphCamera(free)).toBeNull();
+
+        saveGraphCamera(free, { x: 4, y: 5, k: 6 });
+        expect(wasGraphGrouped(batch.nodes)).toBe(false);
+        expect(readGraphCamera(grouped)).toBeNull();
+    });
+
     it('keeps the graph only for the same user and perimeter', () => {
         const key = save();
 

@@ -36,7 +36,7 @@ Turn inheritance **off** to isolate the product's own perimeter from its parents
 
 Open **Graph** for an overview of the areas you can read. Each area node shows its item count. Click an area to see its items, or use the arrow keys to select it and press Enter. Search by title or stable key, narrow the graph with the Area filter, or select a product in the scope switcher. A link to an individual item opens its neighbourhood.
 
-Choose **Load the whole brain** in the page header to show the rest of the items available in your current scope. The header shows progress as batches arrive. **Stop** keeps the batches already loaded, and **Continue loading** picks up where you stopped. Leaving the graph cancels loading.
+Choose **Load the whole brain** in the page header to show the rest of the items available in your current scope. The header shows progress as batches arrive. **Stop** keeps the batches already loaded, and **Continue loading** picks up where you stopped. Once loaded, the button shows the number of items and the time they were loaded; click it to refresh. Leaving the graph cancels loading. If you come back within ten minutes, the graph shows the loaded items at the same places and zoom.
 
 Each background request reads up to 200 items and 1,000 distinct links, including links to items in earlier batches. The graph indicates when a batch's link cap leaves out connections. All requests use your current access and review permissions.
 

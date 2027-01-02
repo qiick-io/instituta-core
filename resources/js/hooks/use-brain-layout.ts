@@ -6,6 +6,7 @@ import {
     layoutProgressiveBrainGraph,
     type PlacedBrainNode,
 } from '@/lib/brain-force-layout';
+import { readGraphView, saveGraphLayout } from '@/lib/graph-session-store';
 
 type Layouts = {
     nodes: BrainGraphNodeInput[] | null;
@@ -26,10 +27,13 @@ export function useBrainLayout(
     isStreaming: boolean,
     areaCounts: Record<string, number>,
 ) {
-    const [layouts, setLayouts] = useState<Layouts>({
-        nodes: null,
-        free: null,
-        grouped: null,
+    // The kept brain comes back already settled, so it does not start from the spiral again.
+    const [layouts, setLayouts] = useState<Layouts>(() => {
+        const kept = readGraphView(nodes);
+
+        return kept === null
+            ? { nodes: null, free: null, grouped: null }
+            : { nodes, free: kept.free, grouped: kept.grouped };
     });
     const workerRef = useRef<Worker | null>(null);
     const requestId = useRef(0);
@@ -103,6 +107,12 @@ export function useBrainLayout(
             worker.removeEventListener('error', onError);
         };
     }, [wanted, nodes, edges, isStreaming, progressive]);
+
+    useEffect(() => {
+        if (layouts.nodes !== null) {
+            saveGraphLayout(layouts.nodes, layouts.free, layouts.grouped);
+        }
+    }, [layouts]);
 
     useEffect(
         () => () => {
