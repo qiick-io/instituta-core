@@ -1,6 +1,10 @@
 import type { Page } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import type { GraphBatch } from '@/hooks/use-progressive-graph';
+import type {
+    BrainGraphNodeInput,
+    PlacedBrainNode,
+} from '@/lib/brain-force-layout';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
 /** A kept graph is a snapshot, not live data, so it expires quickly. */
@@ -14,12 +18,26 @@ export type StoredGraph = {
     hasFinished: boolean;
 };
 
+export type GraphCamera = { x: number; y: number; k: number };
+
+/**
+ * How the kept graph looked: its settled layouts and the camera, so coming back shows the same
+ * picture instead of the seed spiral settling again. Tied to the kept stream by identity.
+ */
+export type GraphView = {
+    nodes: BrainGraphNodeInput[];
+    free: PlacedBrainNode[] | null;
+    grouped: PlacedBrainNode[] | null;
+    camera: GraphCamera | null;
+};
+
 /**
  * Memory only, never storage: a shared browser must not keep one person's brain after sign-out,
  * and a full reload starts again from the overview. No server marker exists, so every refresh
  * or continued load reads through the perimeter-checked batch endpoint.
  */
 let stored: StoredGraph | null = null;
+let view: GraphView | null = null;
 /** Bumped on every invalidation, so a stream started before it can no longer save. */
 let generation = 0;
 let lastPageKey: string | null | undefined;
@@ -65,6 +83,7 @@ export function readGraph(
     if (now - stored.loadedAt >= GRAPH_KEEP_MILLISECONDS) {
         // Read during render: forget it quietly, nothing on screen shows an expired entry.
         stored = null;
+        view = null;
         generation++;
 
         return null;
@@ -87,8 +106,54 @@ export function onGraphCleared(listener: () => void): () => void {
     return () => listeners.delete(listener);
 }
 
+/** The kept view of these nodes, only while they are still the kept stream's nodes. */
+export function readGraphView(nodes: BrainGraphNodeInput[]): GraphView | null {
+    return view?.nodes === nodes && stored?.streamed.nodes === nodes
+        ? view
+        : null;
+}
+
+/** Keeps settled layouts of the kept stream; any other selection is ignored. */
+export function saveGraphLayout(
+    nodes: BrainGraphNodeInput[],
+    free: PlacedBrainNode[] | null,
+    grouped: PlacedBrainNode[] | null,
+): void {
+    if (stored?.streamed.nodes !== nodes || (free ?? grouped) === null) {
+        return;
+    }
+
+    view = {
+        nodes,
+        free,
+        grouped,
+        camera: view?.nodes === nodes ? view.camera : null,
+    };
+}
+
+/** The camera last used on a kept layout (`placed` is the free or grouped layout on screen). */
+export function readGraphCamera(placed: PlacedBrainNode[]): GraphCamera | null {
+    const kept = view === null ? null : readGraphView(view.nodes);
+
+    return kept !== null && (kept.free === placed || kept.grouped === placed)
+        ? kept.camera
+        : null;
+}
+
+export function saveGraphCamera(
+    placed: PlacedBrainNode[],
+    camera: GraphCamera,
+): void {
+    const kept = view === null ? null : readGraphView(view.nodes);
+
+    if (kept !== null && (kept.free === placed || kept.grouped === placed)) {
+        view = { ...kept, camera: { ...camera } };
+    }
+}
+
 function forget(): void {
     stored = null;
+    view = null;
     generation++;
     listeners.forEach((listener) => listener());
 }

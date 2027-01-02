@@ -10,7 +10,11 @@ import {
     graphStoreKey,
     onGraphCleared,
     readGraph,
+    readGraphCamera,
+    readGraphView,
     saveGraph,
+    saveGraphCamera,
+    saveGraphLayout,
 } from '@/lib/graph-session-store';
 import type { InstitutaPerimeter } from '@/types/instituta';
 
@@ -62,6 +66,24 @@ function save(loadedAt = Date.now()): string {
 }
 
 describe('graph session store', () => {
+    it('keeps the settled layout and camera of the kept stream until it is forgotten', () => {
+        save();
+        const placed = [{ ...batch, x: 1, y: 2, radius: 6 }] as never[];
+        const other: GraphBatch['nodes'] = [];
+
+        saveGraphLayout(other, placed, null);
+        expect(readGraphView(other)).toBeNull();
+
+        saveGraphLayout(batch.nodes, placed, null);
+        saveGraphCamera(placed, { x: 10, y: 20, k: 0.5 });
+        expect(readGraphView(batch.nodes)?.free).toBe(placed);
+        expect(readGraphCamera(placed)).toEqual({ x: 10, y: 20, k: 0.5 });
+
+        clearGraph();
+        expect(readGraphView(batch.nodes)).toBeNull();
+        expect(readGraphCamera(placed)).toBeNull();
+    });
+
     it('keeps the graph only for the same user and perimeter', () => {
         const key = save();
 

@@ -51,6 +51,7 @@ import {
     rgba,
     truncateLabel,
 } from '@/lib/brain-graph-render';
+import { readGraphCamera, saveGraphCamera } from '@/lib/graph-session-store';
 
 /** Hubs keep their label at every zoom; the others show it when selected, neighbouring or hovered. */
 const LABELLED_DEGREE = 6;
@@ -1725,6 +1726,14 @@ export function BrainGraphCanvas({
         hitGrid: null,
     });
     const callbacks = useRef({ onSelect, onOpen, onTrace });
+    // A kept brain comes back with its camera; read once, for the first layout only.
+    const keptCamera = useRef(readGraphCamera(nodes));
+
+    useEffect(() => {
+        const scene = sceneRef.current;
+
+        return () => saveGraphCamera(scene.nodes, scene.camera);
+    }, []);
 
     useEffect(() => {
         callbacks.current = { onSelect, onOpen, onTrace };
@@ -1753,6 +1762,8 @@ export function BrainGraphCanvas({
             nodes.every((node, index) => scene.nodes[index]?.id === node.id);
         const shouldKeepCamera =
             hasPreviousScene && (isProgressive || isSameItems);
+        const restoredCamera = keptCamera.current;
+        keptCamera.current = null;
 
         const indexById = new Map(nodes.map((node, index) => [node.id, index]));
         const links = edges.flatMap((edge): Array<[number, number]> => {
@@ -1834,10 +1845,13 @@ export function BrainGraphCanvas({
         scene.positionsVersion += 1;
         scene.introStart = null;
         scene.lastTime = null;
-        scene.fitted = shouldKeepCamera;
+        scene.fitted = shouldKeepCamera || restoredCamera !== null;
         scene.dirty = true;
 
-        if (shouldKeepCamera) {
+        if (restoredCamera !== null) {
+            scene.camera = { ...restoredCamera };
+            scene.target = null;
+        } else if (shouldKeepCamera) {
             moveCamera(fitCamera(scene, toX, toY));
         }
     }, [nodes, edges, areas, isProgressive, moveCamera]);

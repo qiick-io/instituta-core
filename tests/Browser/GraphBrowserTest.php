@@ -843,6 +843,66 @@ function loadWholeGraph(AwaitableWebpage|PendingAwaitablePage $page): AwaitableW
         ->assertPresent('canvas[data-node-count="203"]');
 }
 
+it('shows a kept graph at its settled places and camera without the seed spiral', function (): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('dashboard', absolute: false))->inLightMode();
+    // Reduced motion draws without the float, so two frames of the same view are identical.
+    $page->script(<<<'JS'
+        () => {
+            const matchMedia = window.matchMedia.bind(window);
+            window.matchMedia = (query) => query === '(prefers-reduced-motion: reduce)'
+                ? Object.assign(new EventTarget(), { matches: true, media: query })
+                : matchMedia(query);
+            const frames = window.graphFrames = [[]];
+            const prototype = CanvasRenderingContext2D.prototype;
+            const record = (name) => {
+                const draw = prototype[name];
+                prototype[name] = function (...args) {
+                    const { a, d, e, f } = this.getTransform();
+                    // Only the graph in world space; the minimap follows the canvas height.
+                    if (e === 0 && f === 0) {
+                        return draw.apply(this, args);
+                    }
+                    const numbers = [a, d, e, f, ...args.filter((arg) => typeof arg === 'number')];
+                    frames.at(-1).push(name + numbers.map((value) => value.toFixed(2)).join(','));
+                    return draw.apply(this, args);
+                };
+            };
+            const clear = prototype.clearRect;
+            prototype.clearRect = function (...args) {
+                frames.push([]);
+                return clear.apply(this, args);
+            };
+            record('arc');
+            record('drawImage');
+        }
+        JS);
+
+    $page->click('a[data-sidebar="menu-button"][href="/graph"]');
+    loadWholeGraph($page)
+        ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]')
+        ->click('button[aria-label="Zoom in"]')
+        ->wait(0.5);
+    $page->script('() => document.querySelector("canvas[data-node-count]").dispatchEvent(new WheelEvent("wheel", { deltaY: 0, cancelable: true }))');
+    $page->wait(0.3);
+    $before = $page->script('() => JSON.stringify(window.graphFrames.filter((frame) => frame.length > 0).at(-1))');
+
+    $page->click('a[data-sidebar="menu-button"][href="/dashboard"][data-size="default"]')
+        ->assertPathIs('/dashboard');
+    $page->script('() => { window.graphFrames.length = 0; window.graphFrames.push([]); }');
+    $page->click('a[data-sidebar="menu-button"][href="/graph"]')
+        ->assertPresent('canvas[data-node-count="203"][data-layout-settled="true"]')
+        ->assertSee('Loaded at')
+        ->wait(1.5);
+
+    $restored = $page->script('() => window.graphFrames.filter((frame) => frame.length > 0).map((frame) => JSON.stringify(frame))');
+
+    expect($restored)->not->toBeEmpty()
+        ->and(array_unique($restored))->toBe([$before]);
+    $page->assertNoJavaScriptErrors();
+});
+
 it('never replaces a focused view with the kept graph', function (): void {
     $seed = largeGraphBrowserSeed();
     $this->actingAs($seed['user']);
