@@ -50,8 +50,17 @@ final class RenderHttpErrorResponse
 
         if ($status === self::SESSION_EXPIRED && $request->hasSession()) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('Your session expired. Try again.')]);
+            $destination = self::sameOriginPreviousUrl($request);
+            if ($request->user() !== null) {
+                return redirect()->to($destination, Response::HTTP_SEE_OTHER);
+            }
 
-            return redirect()->to(self::sameOriginPreviousUrl($request), Response::HTTP_SEE_OTHER);
+            // A guest goes straight to sign-in: a protected page would redirect again and drop the toast.
+            if ($destination !== route('login')) {
+                redirect()->setIntendedUrl($destination);
+            }
+
+            return redirect()->to(route('login'), Response::HTTP_SEE_OTHER);
         }
 
         if (! self::isPageStatus($status, $request) || ($status === 500 && app()->hasDebugModeEnabled())) {
@@ -137,7 +146,7 @@ final class RenderHttpErrorResponse
 
     /**
      * Without any session flash: an error page must not show or use up a message meant for the next
-     * page, such as a new API key. The flash stays in the session for that page.
+     * page, such as a new API key. The flash stays in the session for the page after the error.
      *
      * @param  array<string, mixed>  $props
      */
@@ -159,9 +168,13 @@ final class RenderHttpErrorResponse
                 'isRetryable' => $request->isMethod('GET') || $request->isMethod('HEAD'),
             ])->toResponse($request)->setStatusCode($status);
         } finally {
-            if ($session !== null && $flash !== null) {
-                // Still in the flash list, so it ages out after the next request as before.
-                $session->put(SessionKey::FLASH_DATA, $flash);
+            if ($session !== null) {
+                if ($flash !== null) {
+                    $session->put(SessionKey::FLASH_DATA, $flash);
+                }
+
+                // Nothing flashed was shown, so keep all of it for the next page instead of letting it age out here.
+                $session->reflash();
             }
         }
 
@@ -170,7 +183,7 @@ final class RenderHttpErrorResponse
         return $response;
     }
 
-    /** The page the person came from on this site, never a foreign Referer. */
+    /** The page the person came from on this site, never a foreign Referer; else the dashboard or sign-in. */
     private static function sameOriginPreviousUrl(Request $request): string
     {
         $previous = url()->previous();

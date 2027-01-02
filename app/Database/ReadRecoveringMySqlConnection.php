@@ -28,11 +28,28 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
     /** Locking reads, SELECT ... INTO and several statements in one string are not plain reads. */
     private const string NOT_READ_ONLY = '/;|\b(for\s+update|for\s+share|lock\s+in\s+share\s+mode|into)\b/i';
 
+    /**
+     * Functions and keywords before a parenthesis that have no side effects. Anything else, such as
+     * GET_LOCK, RELEASE_LOCK, SLEEP or a stored function, makes the statement not retryable.
+     *
+     * shortcut: an allowlist of what this app's reads use, add a pure function here when a read needs it.
+     */
+    private const array SIDE_EFFECT_FREE_CALLS = [
+        'against', 'and', 'any', 'as', 'avg', 'cast', 'ceil', 'char_length', 'coalesce', 'concat', 'count', 'date',
+        'dense_rank', 'exists', 'first_value', 'floor', 'from', 'greatest', 'group_concat', 'if', 'ifnull', 'in',
+        'json_contains', 'json_extract', 'json_length', 'json_unquote', 'lag', 'lead', 'least', 'left', 'length',
+        'lower', 'match', 'max', 'min', 'not', 'nullif', 'octet_length', 'on', 'or', 'over', 'rank', 'replace',
+        'right', 'round', 'row_number', 'select', 'substr', 'substring', 'sum', 'trim', 'union', 'upper', 'using',
+        'when', 'where',
+    ];
+
     /** @param array<int|string, mixed> $bindings */
     protected function tryAgainIfCausedByLostConnection(QueryException $exception, $query, $bindings, Closure $callback): mixed
     {
+        // The driver error only: the QueryException message also holds the SQL, which may contain the wording.
+        $driverError = $exception->getPrevious();
         $isLostConnection = in_array($exception->errorInfo[1] ?? null, [self::SERVER_GONE_AWAY, self::LOST_CONNECTION_DURING_QUERY], true)
-            || $this->causedByLostConnection($exception);
+            || ($driverError !== null && $this->causedByLostConnection($driverError));
         if (! $isLostConnection || $this->reconnecting) {
             throw $exception;
         }
@@ -57,7 +74,17 @@ final class ReadRecoveringMySqlConnection extends MySqlConnection
 
     public static function isReadOnly(string $query): bool
     {
-        return preg_match('/\A\s*select\s/i', $query) === 1 && preg_match(self::NOT_READ_ONLY, $query) !== 1;
+        // A literal's text must not look like a call. A quoted name becomes a word outside the allowlist,
+        // so a quoted stored function such as `db`.`fn`() is still refused.
+        $code = (string) preg_replace('/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/s', '?', $query);
+        $code = (string) preg_replace('/`[^`]*`/', 'quoted_name', $code);
+        if (preg_match('/\A\s*select\s/i', $code) !== 1 || preg_match(self::NOT_READ_ONLY, $code) === 1) {
+            return false;
+        }
+
+        preg_match_all('/([a-z_][a-z0-9_$]*)\s*\(/i', $code, $calls);
+
+        return array_diff(array_map(strtolower(...), $calls[1]), self::SIDE_EFFECT_FREE_CALLS) === [];
     }
 
     private function isSafeRequest(): bool

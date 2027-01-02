@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Database\ReadRecoveringMySqlConnection;
 use Illuminate\Database\MariaDbConnection;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\QueryException;
@@ -125,7 +126,39 @@ it('never replays a statement that is not a read of a GET or HEAD request', func
     'locking read' => ['GET', 'select id from gap_reports for update'],
     'select into' => ['GET', 'select id into @gap from gap_reports'],
     'two statements' => ['GET', 'select 1; delete from gap_reports'],
+    'advisory lock' => ['GET', 'SELECT GET_LOCK(?, 0) AS acquired'],
+    'lock release' => ['GET', 'SELECT RELEASE_LOCK(?)'],
+    'sleep' => ['GET', 'select sleep(1)'],
+    'quoted stored function' => ['GET', 'select `instituta`.`touch_item`(1)'],
 ])->with(MYSQL_DISCONNECTS);
+
+it('retries only selects whose calls are known to be side-effect free', function (string $query, bool $isReadOnly): void {
+    expect(ReadRecoveringMySqlConnection::isReadOnly($query))->toBe($isReadOnly);
+})->with([
+    'plain read' => ['select * from `items` where `items`.`id` in (?, ?) and lower(`title`) like ? limit 1', true],
+    'aggregate' => ['select count(*) as aggregate from `items`', true],
+    'window function' => ['select row_number() over (partition by `area` order by `id`) from `items`', true],
+    'wording in a literal' => ["select id from items where note = 'get_lock(x); delete'", true],
+    'is free lock' => ['select is_free_lock(?)', false],
+    'benchmark' => ['select benchmark(1000, md5(1))', false],
+    'unknown function' => ['select refresh_counts() from items', false],
+]);
+
+it('does not treat a failure as a lost connection because its SQL contains the wording', function (): void {
+    app()->instance('request', Request::create('/graph'));
+    Sleep::fake();
+    $connection = app('db')->connection('mysql');
+    $query = "select 'MySQL server has gone away' as note from missing_table";
+    $message = "SQLSTATE[42S02]: Base table or view not found: 1146 Table 'instituta.missing_table' doesn't exist";
+    $pdo = Mockery::mock(PDO::class);
+    $pdo->shouldReceive('prepare')->with($query)->once()->andThrow(mysqlDisconnect(1146, $message));
+    $connection->setPdo($pdo);
+    $connection->setReconnector(static fn () => throw new LogicException('Unexpected reconnect.'));
+
+    expect(fn () => $connection->selectOne($query))->toThrow(QueryException::class)
+        ->and($connection->getRawPdo())->toBe($pdo);
+    Sleep::assertNeverSlept();
+});
 
 it('does not retry a read inside a transaction', function (int $driverCode, string $message): void {
     app()->instance('request', Request::create('/graph'));

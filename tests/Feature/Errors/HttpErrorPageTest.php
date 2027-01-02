@@ -247,7 +247,7 @@ test('an error page never carries or uses up session flash such as a new api key
     'page with shared props' => ['/__test/http-error/403'],
 ]);
 
-test('an expired session goes back only to this site and shows the toast on sign-in', function (Closure $referer): void {
+test('an expired session sends a guest to sign-in with the toast and a same-site intended page', function (Closure $referer, ?Closure $intended): void {
     // The real CSRF check, which Laravel skips while running tests.
     app()->bind(PreventRequestForgery::class, static fn ($app): PreventRequestForgery => new class($app, $app['encrypter']) extends PreventRequestForgery
     {
@@ -263,21 +263,46 @@ test('an expired session goes back only to this site and shows the toast on sign
         ->assertStatus(303)
         ->assertRedirect(route('login'))
         ->assertDontSee('Unreachable.');
+    expect(session('url.intended'))->toBe($intended?->__invoke());
 
     $this->get(route('login'), ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()])
         ->assertJsonPath('component', 'auth/login')
         ->assertJsonPath('flash.toast.type', 'error')
         ->assertJsonPath('flash.toast.message', 'Your session expired. Try again.');
 })->with([
-    'foreign referer' => [static fn (): string => 'https://attacker.example/login'],
+    'foreign referer' => [static fn (): string => 'https://attacker.example/login', null],
     // The app URL differs between machines, so build the same-host variants from it.
     'other port' => [static function (): string {
-        $host = (string) parse_url(route('login'), PHP_URL_HOST);
+        $host = (string) parse_url(route('dashboard'), PHP_URL_HOST);
 
-        return str_replace('://'.$host, '://'.$host.':8080', route('login'));
-    }],
-    'same site' => [static fn (): string => route('login')],
+        return str_replace('://'.$host, '://'.$host.':8080', route('dashboard'));
+    }, null],
+    'sign-in page' => [static fn (): string => route('login'), null],
+    // Sent straight to sign-in: the protected page would redirect again and drop the toast.
+    'protected page' => [static fn (): string => route('dashboard'), static fn (): string => route('dashboard')],
 ]);
+
+test('a flashed api key survives an error page to reach the next page', function (): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->post('/__test/issue-key', static function () {
+        Inertia::flash(['plain_text_api_key' => 'iak_private_key_value']);
+
+        return redirect('/__test/keys');
+    });
+    Route::middleware('web')->get('/__test/keys', static fn () => throw new QueryException('mysql', 'select 1', [], mysqlGoneAway()));
+    Route::middleware('web')->get('/__test/keys-recovered', static fn () => Inertia::render('errors/error-page', ['status' => 404, 'homeUrl' => '/']));
+    $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => inertiaVersion()];
+    $this->actingAs(User::factory()->create());
+
+    $this->post('/__test/issue-key', [], $headers)->assertRedirect('/__test/keys');
+    $this->get('/__test/keys', $headers)->assertStatus(503)
+        ->assertJsonPath('component', 'errors/error-page')
+        ->assertDontSee('iak_private_key_value');
+    $this->get('/__test/keys-recovered', $headers)->assertOk()
+        ->assertJsonPath('flash.plain_text_api_key', 'iak_private_key_value');
+    // Shown once: it ages out after the page that showed it.
+    $this->get('/__test/keys-recovered', $headers)->assertOk()->assertJsonMissingPath('flash.plain_text_api_key');
+});
 
 test('the retry is offered only when the failed request was a page visit', function (string $method, bool $isRetryable): void {
     config(['app.debug' => false]);
