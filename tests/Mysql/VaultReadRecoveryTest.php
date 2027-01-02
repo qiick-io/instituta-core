@@ -38,17 +38,18 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
 
     config(['database.connections.vault_read_interrupt' => $connection->getConfig()]);
     $interrupt = DB::connection('vault_read_interrupt');
-    $connectionIds = [];
+    $freezeReadConnectionIds = [];
     $retryLimits = null;
-    $connection->beforeExecuting(static function (string $sql, array $bindings) use ($connection, $interrupt, $isMcp, $shouldTimeoutOnRetry, &$connectionIds, &$retryLimits): void {
+    $connection->beforeExecuting(static function (string $sql, array $bindings) use ($connection, $interrupt, $isMcp, $shouldTimeoutOnRetry, &$freezeReadConnectionIds, &$retryLimits): void {
         if ($connection->transactionLevel() !== 1 || ! str_starts_with($sql, 'select * from `context_freezes`')) {
             return;
         }
 
         $pdo = $connection->getPdo();
-        $connectionIds[] = (int) $pdo->query('select connection_id()')->fetchColumn();
-        if (count($connectionIds) === 1) {
-            $interrupt->unprepared('KILL CONNECTION '.$connectionIds[0]);
+        $freezeReadConnectionIds[] = (int) $pdo->query('select connection_id()')->fetchColumn();
+        $freezeReadCount = count($freezeReadConnectionIds);
+        if ($freezeReadCount === 1) {
+            $interrupt->unprepared('KILL CONNECTION '.$freezeReadConnectionIds[0]);
 
             if ($shouldTimeoutOnRetry) {
                 $disconnect = new PDOException('Lost connection to MySQL server during query');
@@ -56,7 +57,7 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
 
                 throw new QueryException($connection->getName(), $sql, $bindings, $disconnect);
             }
-        } elseif ($isMcp) {
+        } elseif ($isMcp && $freezeReadCount === 2) {
             $retryLimits = $pdo->query('select @@session.max_execution_time, @@session.innodb_lock_wait_timeout, @@session.lock_wait_timeout')->fetch(PDO::FETCH_NUM);
 
             if ($shouldTimeoutOnRetry) {
@@ -104,7 +105,14 @@ it('restarts an interrupted vault read on a new MySQL connection', function (boo
                 ->component('brain/resolved')->where('product_id', $product->id));
         }
 
-        expect($connectionIds)->toHaveCount(2)->and($connectionIds[0])->not->toBe($connectionIds[1]);
+        $shouldReadLessons = $isMcp && ! $shouldTimeoutOnRetry;
+        expect($freezeReadConnectionIds)->toHaveCount($shouldReadLessons ? 3 : 2)
+            ->and($freezeReadConnectionIds[1])->not->toBe($freezeReadConnectionIds[0]);
+
+        if ($shouldReadLessons) {
+            // Lesson recall starts its own snapshot read on the recovered connection.
+            expect($freezeReadConnectionIds[2])->toBe($freezeReadConnectionIds[1]);
+        }
     } finally {
         DB::purge('vault_read_interrupt');
     }
