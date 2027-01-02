@@ -9,6 +9,7 @@ import {
     type SimulationLinkDatum,
     type SimulationNodeDatum,
 } from 'd3-force';
+import { isDenseGraph } from './brain-graph-render';
 
 export type BrainGraphNodeInput = {
     id: string;
@@ -47,9 +48,15 @@ type SimulatedNode = SimulationNodeDatum & {
     area: string;
 };
 
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const ITEM_SPACING = 24;
+const DENSE_SETTLE_TICKS = 160;
+
 export type BrainLayoutOptions = {
     /** Pull each area to its own anchor on a ring, so the areas read as separate constellations. */
     groupByArea?: boolean;
+    /** The positions already on screen, in the same order as the input nodes. */
+    initialPositions?: Array<{ x: number; y: number }>;
 };
 
 /**
@@ -57,14 +64,8 @@ export type BrainLayoutOptions = {
  * touch. One area stays in the middle.
  */
 function areaAnchors(
-    nodes: BrainGraphNodeInput[],
+    counts: Map<string, number>,
 ): Map<string, { x: number; y: number }> {
-    const counts = new Map<string, number>();
-
-    for (const node of nodes) {
-        counts.set(node.area, (counts.get(node.area) ?? 0) + 1);
-    }
-
     const areas = [...counts.keys()].sort();
     const anchors = new Map<string, { x: number; y: number }>();
 
@@ -100,6 +101,37 @@ export function brainNodeRadius(degree: number): number {
     return 6 + Math.min(18, Math.sqrt(degree) * 4);
 }
 
+/** Stable, inexpensive starting positions while receiving batches. */
+export function layoutProgressiveBrainGraph(
+    nodes: BrainGraphNodeInput[],
+    areaCounts: Record<string, number> | null,
+): PlacedBrainNode[] {
+    const anchors =
+        areaCounts === null
+            ? null
+            : areaAnchors(new Map(Object.entries(areaCounts)));
+    const areaIndexes = new Map<string, number>();
+
+    return nodes.map((node, index) => {
+        const placementIndex =
+            anchors === null ? index : (areaIndexes.get(node.area) ?? 0);
+        areaIndexes.set(node.area, placementIndex + 1);
+        const anchor = anchors?.get(node.area);
+        const distance = ITEM_SPACING * Math.sqrt(placementIndex);
+
+        return {
+            ...node,
+            x:
+                (anchor?.x ?? 0) +
+                distance * Math.cos(GOLDEN_ANGLE * placementIndex),
+            y:
+                (anchor?.y ?? 0) +
+                distance * Math.sin(GOLDEN_ANGLE * placementIndex),
+            radius: brainNodeRadius(node.degree),
+        };
+    });
+}
+
 /**
  * Lays the whole brain out with a force simulation (#254): links pull related items together,
  * linked nodes push each other away, collision keeps every node apart, and a pull to the centre
@@ -112,7 +144,14 @@ export function layoutBrainGraph(
     options: BrainLayoutOptions = {},
 ): PlacedBrainNode[] {
     const grouped = options.groupByArea === true;
-    const anchors = grouped ? areaAnchors(nodes) : new Map();
+    const counts = new Map<string, number>();
+    if (grouped) {
+        for (const node of nodes) {
+            counts.set(node.area, (counts.get(node.area) ?? 0) + 1);
+        }
+    }
+
+    const anchors = areaAnchors(counts);
     const simulatedNodes: SimulatedNode[] = nodes.map((node, index) => {
         const angle = (index / Math.max(1, nodes.length)) * Math.PI * 2;
         const anchor = anchors.get(node.area) ?? { x: 0, y: 0 };
@@ -124,8 +163,12 @@ export function layoutBrainGraph(
             area: node.area,
             anchorX: anchor.x,
             anchorY: anchor.y,
-            x: anchor.x + Math.cos(angle) * (grouped ? 80 : 300),
-            y: anchor.y + Math.sin(angle) * (grouped ? 80 : 300),
+            x:
+                options.initialPositions?.[index]?.x ??
+                anchor.x + Math.cos(angle) * (grouped ? 80 : 300),
+            y:
+                options.initialPositions?.[index]?.y ??
+                anchor.y + Math.sin(angle) * (grouped ? 80 : 300),
         };
     });
     const areaById = new Map(nodes.map((node) => [node.id, node.area]));
@@ -176,9 +219,19 @@ export function layoutBrainGraph(
         .force('center', grouped ? null : forceCenter(0, 0))
         .stop();
 
-    const ticks = Math.ceil(
-        Math.log(simulation.alphaMin()) / Math.log(1 - simulation.alphaDecay()),
-    );
+    const isDense = isDenseGraph(nodes.length, edges.length);
+    if (isDense) {
+        simulation.alphaDecay(
+            1 - simulation.alphaMin() ** (1 / DENSE_SETTLE_TICKS),
+        );
+    }
+
+    const ticks = isDense
+        ? DENSE_SETTLE_TICKS
+        : Math.ceil(
+              Math.log(simulation.alphaMin()) /
+                  Math.log(1 - simulation.alphaDecay()),
+          );
 
     for (let tick = 0; tick < ticks; tick++) {
         simulation.tick();

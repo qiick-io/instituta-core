@@ -15,6 +15,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainGraphService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Support\Str;
 use Pest\Browser\Api\PendingAwaitablePage;
 
 /**
@@ -205,16 +206,16 @@ it('paints each graph batch while loading and keeps requests sequential', functi
     pauseSecondGraphBatch($page);
 
     $page->click('Load the whole brain')
-        ->assertPresent('[role="progressbar"]')
+        ->assertPresent('header [role="status"]')
         ->assertPresent('canvas[data-node-count="200"]')
-        ->assertSee('Loading the whole brain · 200 of 203 items')
+        ->assertSeeIn('header [role="status"]', 'Loading 200 of 203')
         ->assertPresent('html[data-graph-batch-held]')
         ->assertScript('() => window.graphBatchTest.maxActive', 1);
     $page->script('() => window.graphBatchTest.release()');
 
     $page->assertPresent('canvas[data-node-count="203"]')
         ->assertSee('Showing 203 of 203 items.')
-        ->assertNotPresent('[role="progressbar"]')
+        ->assertNotPresent('header [role="status"]')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->assertQueryStringMissing('page')
         ->assertNoJavaScriptErrors();
@@ -232,13 +233,293 @@ it('stops the current graph request and resumes from the saved cursor', function
         ->assertScript('() => window.graphBatchTest.aborted', 1)
         ->assertPresent('canvas[data-node-count="200"]')
         ->assertSee('Showing 200 of 203 items.')
-        ->assertNotPresent('[role="progressbar"]')
+        ->assertNotPresent('header [role="status"]')
         ->assertScript('() => window.graphBatchTest.requests', 2)
         ->click('Continue loading')
         ->assertPresent('canvas[data-node-count="203"]')
         ->assertScript('() => window.graphBatchTest.requests', 3)
         ->assertScript('() => window.graphBatchTest.maxActive', 1)
         ->assertNoJavaScriptErrors();
+});
+
+it('keeps graph actions and progress in the header without covering the canvas', function (int $width): void {
+    $seed = largeGraphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('graph', absolute: false))->inLightMode();
+    $page->resize($width, 800);
+    pauseSecondGraphBatch($page);
+
+    $page->assertSeeIn('[data-slot="page-header"]', 'Area overview · 203 items')
+        ->assertScript(<<<'JS'
+            () => {
+                const load = document.querySelector('header button[aria-label="Load the whole brain"]');
+                const add = [...document.querySelectorAll('header button')].find(button => button.textContent.trim() === 'Add source');
+                return Boolean(load && add && (load.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING));
+            }
+            JS)
+        ->click('header button[aria-label="Load the whole brain"]')
+        ->assertPresent('html[data-graph-batch-held]')
+        ->assertPresent('header button[aria-label="Stop"]')
+        ->assertPresent('canvas[data-node-count="200"]')
+        ->assertScript(<<<'JS'
+            () => {
+                const summary = document.querySelector('[data-slot="page-header"]');
+                const status = document.querySelector('header [role="status"]');
+                const canvas = document.querySelector('canvas[role="img"]');
+                return status.getBoundingClientRect().bottom <= summary.getBoundingClientRect().top
+                    && summary.getBoundingClientRect().bottom <= canvas.getBoundingClientRect().top;
+            }
+            JS)
+        ->click('header button[aria-label="Stop"]')
+        ->assertPresent('header button[aria-label="Continue loading"]');
+})->with(['desktop' => 1440, 'phone' => 390]);
+
+it('moves overview nodes and runs beams along visible links unless reduced motion is requested', function (bool $shouldReduceMotion): void {
+    $seed = graphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit(route('dashboard', absolute: false))->inLightMode();
+    if ($shouldReduceMotion) {
+        $page->script(<<<'JS'
+            () => {
+                const matchMedia = window.matchMedia.bind(window);
+                window.matchMedia = (query) => query === '(prefers-reduced-motion: reduce)'
+                    ? Object.assign(new EventTarget(), { matches: true, media: query })
+                    : matchMedia(query);
+            }
+            JS);
+    }
+
+    $page->click('a[data-sidebar="menu-button"][href="/graph"]')->assertPresent('canvas[data-node-count="2"]');
+    $motion = $page->script(<<<'JS'
+        () => new Promise(resolve => {
+            const canvas = document.querySelector('canvas[data-node-count="2"]');
+            const context = canvas.getContext('2d');
+            const arc = context.arc.bind(context);
+            const gradient = context.createLinearGradient.bind(context);
+            const positions = new Set();
+            let beams = 0;
+            context.arc = (x, y, radius, ...rest) => {
+                if (radius === 6) {
+                    positions.add([x, y].join(','));
+                }
+                arc(x, y, radius, ...rest);
+            };
+            context.createLinearGradient = (...coordinates) => {
+                beams++;
+                return gradient(...coordinates);
+            };
+            // Sample after the one-time overview intro has settled.
+            setTimeout(() => {
+                positions.clear();
+                beams = 0;
+                canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 0, cancelable: true }));
+                setTimeout(() => resolve({ moves: positions.size > 2, beams: beams > 0 }), 250);
+            }, 1700);
+        })
+        JS);
+
+    expect($motion)->toBe(['moves' => ! $shouldReduceMotion, 'beams' => ! $shouldReduceMotion]);
+    $page->assertNoJavaScriptErrors();
+})->with(['motion' => false, 'reduced motion' => true]);
+
+it('keeps drifting with a stationary pointer and wakes on the next movement', function (): void {
+    $seed = graphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit('/graph')->inLightMode()
+        ->assertPresent('canvas[data-node-count="2"][data-layout-settled="true"]');
+
+    $page->script(<<<'JS'
+        () => {
+            const canvas = document.querySelector('canvas[data-node-count="2"]');
+            const context = canvas.getContext('2d');
+            const clear = context.clearRect.bind(context);
+            const arc = context.arc.bind(context);
+            const gradient = context.createLinearGradient.bind(context);
+            const { left, top } = canvas.getBoundingClientRect();
+            const move = (offsetX, offsetY) => canvas.dispatchEvent(new PointerEvent('pointermove', {
+                clientX: left + offsetX, clientY: top + offsetY, pointerType: 'mouse', bubbles: true,
+            }));
+            const motion = window.graphIdleTest = {
+                paints: 0,
+                beams: 0,
+                positions: new Set(),
+                move,
+                stationary: setInterval(() => move(4, 4), 250),
+            };
+
+            context.clearRect = (...coordinates) => {
+                motion.paints++;
+                return clear(...coordinates);
+            };
+            context.arc = (x, y, radius, ...rest) => {
+                if (radius === 6) motion.positions.add([x, y].join(','));
+                return arc(x, y, radius, ...rest);
+            };
+            context.createLinearGradient = (...coordinates) => {
+                motion.beams++;
+                return gradient(...coordinates);
+            };
+        }
+        JS);
+    $page->wait(8);
+
+    $idle = $page->script(<<<'JS'
+        async () => {
+            const motion = window.graphIdleTest;
+            motion.paints = 0;
+            motion.positions.clear();
+            await new Promise(resolve => setTimeout(resolve, 600));
+            clearInterval(motion.stationary);
+            return { paints: motion.paints, keepsDrifting: motion.positions.size > 2 };
+        }
+        JS);
+    $active = $page->script(<<<'JS'
+        async () => {
+            const motion = window.graphIdleTest;
+            motion.paints = 0;
+            motion.beams = 0;
+            // Move over empty canvas so an ordinary hover redraw cannot account for waking.
+            motion.move(28, 20);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const wakesOnNextFrame = motion.paints > 0;
+            await new Promise(resolve => setTimeout(resolve, 250));
+            return { paints: motion.paints, beams: motion.beams, wakesOnNextFrame };
+        }
+        JS);
+
+    expect($idle['paints'])->toBeBetween(2, 5)
+        ->and($idle['keepsDrifting'])->toBeTrue()
+        ->and($active['wakesOnNextFrame'])->toBeTrue()
+        ->and($active['paints'])->toBeGreaterThan($idle['paints'])
+        ->and($active['beams'])->toBeGreaterThan($active['paints']);
+    $page->assertNoJavaScriptErrors();
+});
+
+it('settles a dense graph using links and the streamed positions', function (): void {
+    $seed = graphBrowserSeed();
+    $items = Item::factory()->count(598)->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+    ]);
+    $links = $items->map(function (Item $item, int $index) use ($items, $seed): array {
+        $target = $items[($index + 120) % $items->count()];
+
+        return [
+            'id' => (string) Str::uuid7(),
+            'from_item_id' => $item->id,
+            'to_item_id' => $target->id,
+            'organisation_id' => $seed['org']->id,
+            'target' => $target->stable_key,
+            'relation' => 'related',
+        ];
+    });
+    foreach ($links->chunk(100) as $batch) {
+        ItemLink::query()->insert($batch->values()->all());
+    }
+
+    $this->actingAs($seed['user']);
+    $page = visit('/graph')->inLightMode()->assertPresent('canvas[data-node-count="2"]');
+    $page->script(<<<'JS'
+        () => {
+            const post = Worker.prototype.postMessage;
+            Worker.prototype.postMessage = function (request, ...rest) {
+                if (request.nodes?.length === 601 && request.options.initialPositions) {
+                    const index = new Map(request.nodes.map((node, i) => [node.id, i]));
+                    const length = (positions) => request.edges.reduce((total, { from, to }) => {
+                        const a = positions[index.get(from)];
+                        const b = positions[index.get(to)];
+                        return total + Math.hypot(a.x - b.x, a.y - b.y);
+                    }, 0);
+                    this.addEventListener('message', ({ data }) => {
+                        if (data.id === request.id) {
+                            window.graphLinkedDistanceRatio =
+                                length(data.placed) / length(request.options.initialPositions);
+                        }
+                    });
+                }
+                return post.call(this, request, ...rest);
+            };
+        }
+        JS);
+
+    $page->click('Load the whole brain')
+        ->assertPresent('canvas[data-node-count="601"][data-layout-settled="true"]')
+        ->assertScript('() => window.graphLinkedDistanceRatio < 0.6', true)
+        ->assertNoJavaScriptErrors();
+});
+
+it('pauses overview beams and drift during zoom and drag and resumes after input', function (): void {
+    $seed = graphBrowserSeed();
+    $this->actingAs($seed['user']);
+    $page = visit('/graph')->inLightMode()->assertPresent('canvas[data-node-count="2"]');
+
+    $result = $page->script(<<<'JS'
+        async () => {
+            const canvas = document.querySelector('canvas[data-node-count="2"]');
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createLinearGradient.bind(ctx);
+            const arc = ctx.arc.bind(ctx);
+            const positions = new Set();
+            let beams = 0;
+            ctx.arc = (x, y, radius, ...rest) => {
+                if (radius === 6) positions.add([x, y].join(','));
+                return arc(x, y, radius, ...rest);
+            };
+            ctx.createLinearGradient = (...coordinates) => {
+                beams++;
+                return gradient(...coordinates);
+            };
+
+            const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+            const bounds = canvas.getBoundingClientRect();
+            const pointer = (type, x, id, pointerType = 'mouse') => canvas.dispatchEvent(
+                new PointerEvent(type, {
+                    pointerId: id, pointerType, button: 0, bubbles: true,
+                    clientX: bounds.left + x, clientY: bounds.top + 10,
+                }),
+            );
+            const sample = async (input, finish) => {
+                const start = beams;
+                positions.clear();
+                for (let i = 0; i < 6; i++) {
+                    input(i);
+                    await wait(35);
+                }
+                const paused = beams === start && positions.size === 2;
+                finish();
+                await wait(260);
+                return paused && beams > start && positions.size > 2;
+            };
+
+            await wait(1750);
+            const wheel = await sample((i) => canvas.dispatchEvent(new WheelEvent('wheel', {
+                deltaY: i % 2 ? 8 : -8, cancelable: true, ctrlKey: true,
+                clientX: bounds.left + bounds.width / 2,
+                clientY: bounds.top + bounds.height / 2,
+            })), () => {});
+
+            pointer('pointerdown', 5, 1);
+            const drag = await sample(
+                (i) => pointer('pointermove', 10 + i, 1),
+                () => pointer('pointerup', 15, 1),
+            );
+
+            pointer('pointerdown', 15, 2, 'touch');
+            pointer('pointerdown', 40, 3, 'touch');
+            const pinch = await sample(
+                (i) => pointer('pointermove', 42 + (i % 2), 3, 'touch'),
+                () => {
+                    pointer('pointerup', 42, 3, 'touch');
+                    pointer('pointerup', 15, 2, 'touch');
+                },
+            );
+            return { wheel, drag, pinch };
+        }
+        JS);
+
+    expect($result)->toBe(['wheel' => true, 'drag' => true, 'pinch' => true]);
 });
 
 it('cancels the graph request on Inertia navigation', function (): void {

@@ -161,6 +161,45 @@ final class BrainGraphService
     }
 
     /**
+     * Sample up to one item page, taking one visible item per area before starting the next
+     * round. Links in either direction can contribute up to EDGE_LIMIT distinct area pairs.
+     *
+     * @return list<array{from: string, to: string}>
+     */
+    public function overviewEdges(PerimeterData $perimeter): array
+    {
+        $visible = $this->visibleItems($perimeter);
+        $ranked = (clone $visible)->select('items.id')
+            ->selectRaw('row_number() over (partition by items.area order by items.id) as area_position');
+        $sampleIds = $visible->getQuery()->newQuery()->useWritePdo()
+            ->fromSub($ranked->toBase(), 'ranked_items')
+            ->orderBy('area_position')->orderBy('id')->limit(self::NODE_PAGE_SIZE)->pluck('id');
+
+        if ($sampleIds->isEmpty()) {
+            return [];
+        }
+
+        $visibleIds = $visible->select('items.id');
+
+        return array_values(ItemLink::query()->useWritePdo()->toBase()
+            ->join('items as from_items', 'from_items.id', '=', 'item_links.from_item_id')
+            ->join('items as to_items', 'to_items.id', '=', 'item_links.to_item_id')
+            ->where(fn (QueryBuilder $incident) => $incident
+                ->whereIn('item_links.from_item_id', $sampleIds)
+                ->orWhereIn('item_links.to_item_id', $sampleIds))
+            ->whereIn('item_links.from_item_id', $visibleIds)
+            ->whereIn('item_links.to_item_id', $visibleIds)
+            ->whereColumn('from_items.area', '<>', 'to_items.area')
+            ->selectRaw('case when from_items.area < to_items.area then from_items.area else to_items.area end as first_area')
+            ->selectRaw('case when from_items.area < to_items.area then to_items.area else from_items.area end as second_area')
+            ->distinct()->orderBy('first_area')->orderBy('second_area')->limit(self::EDGE_LIMIT)
+            ->get()->map(static fn (\stdClass $link): array => [
+                'from' => 'area:'.(string) $link->first_area,
+                'to' => 'area:'.(string) $link->second_area,
+            ])->all());
+    }
+
+    /**
      * Resolve links in both directions from the explorer's authorized item (#289). Read one
      * extra visible item to distinguish a complete list from a capped list.
      *

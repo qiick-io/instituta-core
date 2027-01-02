@@ -41,6 +41,8 @@ import {
     easeOutCubic,
     floatOffset,
     freshness,
+    graphArrivalOrigins,
+    isDenseGraph,
     mixRgb,
     type Rgb,
     type LabelBox,
@@ -59,12 +61,15 @@ const AMBIENT_BEAMS = 5;
 const FLOAT_AMPLITUDE = 3;
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
+const MAX_ITEM_FIT_ZOOM = 1.4;
+const MAX_AREA_FIT_ZOOM = 2.4;
 const LABEL_FONT_SIZE = 12;
 /** The intro: the last node starts popping in after INTRO_SPREAD, each takes INTRO_DURATION. */
 const INTRO_SPREAD = 0.9;
 const INTRO_DURATION = 0.7;
 const PULSE_DURATION = 1.1;
 const LAYOUT_GLIDE = 1.1;
+const ARRIVAL_GLIDE = 0.42;
 /** Faint specks behind the graph that drift with a little parallax. */
 const DUST_COUNT = 70;
 /** The width the side card (w-80 plus its margin) takes from the left of the canvas. */
@@ -74,17 +79,37 @@ const MINIMAP_HEIGHT = 116;
 const MINIMAP_MARGIN = 12;
 /** Below this canvas width the minimap would crowd the graph. */
 const MINIMAP_MIN_CANVAS = 640;
-/** Dense graphs redraw on interaction so continuous effects do not compete with loading. */
-const ANIMATED_NODE_LIMIT = 600;
-const ANIMATED_LINK_LIMIT = 2_000;
-/** At overview zoom, dense link strokes obscure the items and cost a full canvas redraw. */
+/** Keep detail work bounded at wide zoom while visible focus and path links stay intact. */
 const DENSE_LINK_DETAIL_ZOOM = 0.65;
+const DENSE_OVERVIEW_LINK_BUDGET = 360;
+const DENSE_DETAIL_LINK_BUDGET = 1_200;
+const DENSE_MINIMAP_DOT_BUDGET = 400;
+const DENSE_LABEL_BUDGET = 80;
+const DOT_SPRITE_SIZE = 24;
+const LINK_LAYER_PADDING = 100;
+const LINK_LAYER_ZOOM_TOLERANCE = 0.2;
+const LINK_LAYER_SETTLE_INTERVAL = 0.1;
+const AMBIENT_RESUME_DELAY = 0.15;
+// This interval produces about 30 ambient frames per second on a 60 Hz display.
+const AMBIENT_FRAME_INTERVAL = 0.031;
+const AMBIENT_IDLE_DELAY = 7;
+const IDLE_FRAME_INTERVAL = 0.16;
+const IDLE_DRIFT_SPEED = 0.35;
+const IDLE_BEAM_INTERVAL = 8;
+const IDLE_BEAM_DURATION = 2.4;
 
-function isDenseGraph(nodeCount: number, linkCount: number): boolean {
-    return nodeCount > ANIMATED_NODE_LIMIT || linkCount > ANIMATED_LINK_LIMIT;
-}
+type Point = { x: number; y: number };
 
 type Camera = { x: number; y: number; k: number };
+
+type LinkLayer = {
+    canvas: HTMLCanvasElement;
+    camera: Camera;
+    palette: Palette;
+    showsDetail: boolean;
+    links: Array<[number, number]>;
+    refreshedAt: number;
+};
 
 export type CentreRequest = { id: string; nonce: number } | null;
 
@@ -118,6 +143,7 @@ type Props = {
     isProgressive: boolean;
     isStreaming: boolean;
     isOverview: boolean;
+    hasSettled: boolean;
 };
 
 type Glide = {
@@ -125,6 +151,8 @@ type Glide = {
     fromY: Float32Array;
     toX: Float32Array;
     toY: Float32Array;
+    fromVisibility?: Float32Array;
+    duration: number;
     start: number | null;
 };
 
@@ -143,6 +171,7 @@ type Scene = {
     nodes: PlacedBrainNode[];
     indexById: Map<string, number>;
     links: Array<[number, number]>;
+    linkLayer: LinkLayer | null;
     nodeArea: number[];
     neighbours: Set<number> | null;
     matches: Set<number> | null;
@@ -175,6 +204,7 @@ type Scene = {
     introStart: number | null;
     pulseStart: number | null;
     lastTime: number | null;
+    lastPaint: number;
     centreX: number;
     centreY: number;
     px: Float32Array;
@@ -189,6 +219,11 @@ type Scene = {
     dpr: number;
     palette: Palette | null;
     animate: boolean;
+    ambientTime: number;
+    ambientPausedUntil: number;
+    lastActivity: number;
+    isDragging: boolean;
+    isZooming: boolean;
     dirty: boolean;
     fitted: boolean;
     labelWidths: Map<number, number>;
@@ -199,7 +234,53 @@ type Scene = {
     hitGrid: HitGrid | null;
 };
 
+function pauseAmbient(scene: Scene): void {
+    scene.ambientPausedUntil = performance.now() / 1000 + AMBIENT_RESUME_DELAY;
+    scene.dirty = true;
+}
+
+function wakeAmbient(scene: Scene): void {
+    const time = performance.now() / 1000;
+    if (scene.animate && time - scene.lastActivity >= AMBIENT_IDLE_DELAY) {
+        scene.dirty = true;
+    }
+
+    scene.lastActivity = time;
+}
+
 type HitGrid = { version: number; cells: Map<number, number[]> };
+
+const dotSprites = new WeakMap<Palette, Map<number, HTMLCanvasElement>>();
+
+/** Reuse a rasterized circle for small, drifting nodes in the dense overview. */
+function dotSprite(palette: Palette, colour: number): HTMLCanvasElement {
+    let sprites = dotSprites.get(palette);
+    if (sprites === undefined) {
+        sprites = new Map();
+        dotSprites.set(palette, sprites);
+    }
+
+    const existing = sprites.get(colour);
+    if (existing !== undefined) {
+        return existing;
+    }
+
+    const canvas = document.createElement('canvas');
+    const radius = DOT_SPRITE_SIZE / 2;
+    canvas.width = DOT_SPRITE_SIZE;
+    canvas.height = DOT_SPRITE_SIZE;
+    const context = canvas.getContext('2d');
+    if (context !== null) {
+        context.beginPath();
+        context.arc(radius, radius, radius - 0.5, 0, Math.PI * 2);
+        context.fillStyle = rgba(keyColour(palette, colour), 1);
+        context.fill();
+    }
+
+    sprites.set(colour, canvas);
+
+    return canvas;
+}
 
 /** Cell size of the hit grid, in world units: a little more than the biggest node. */
 const HIT_CELL = 64;
@@ -297,7 +378,9 @@ function fitCamera(
             : 0;
     const width = scene.width - cardSpace;
     const k = Math.min(
-        1.4,
+        scene.nodes[0]?.areaCount === undefined
+            ? MAX_ITEM_FIT_ZOOM
+            : MAX_AREA_FIT_ZOOM,
         Math.max(
             MIN_ZOOM,
             Math.min(
@@ -333,11 +416,26 @@ function stepTransitions(scene: Scene, time: number): boolean {
     const dt =
         scene.lastTime === null ? 0 : Math.min(0.1, time - scene.lastTime);
     scene.lastTime = time;
-    const ease = scene.animate ? 1 - Math.exp(-dt * 9) : 1;
+    const glide = scene.glide;
+    let progress = 1;
+    if (glide !== null && scene.animate) {
+        glide.start ??= time;
+        progress = easeOutCubic((time - glide.start) / glide.duration);
+    }
+
+    const ease =
+        scene.animate &&
+        !glide?.fromVisibility &&
+        !isDenseGraph(scene.nodes.length, scene.links.length)
+            ? 1 - Math.exp(-dt * 9)
+            : 1;
     let moving = false;
 
     for (let index = 0; index < scene.nodes.length; index++) {
-        const visibleTarget = isShown(scene, index) ? 1 : 0;
+        const arrival = glide?.fromVisibility?.[index] ?? 1;
+        const visibleTarget = isShown(scene, index)
+            ? arrival + (1 - arrival) * progress
+            : 0;
         let emphasisTarget = 1;
 
         if (scene.pathSet !== null) {
@@ -366,10 +464,6 @@ function stepTransitions(scene: Scene, time: number): boolean {
     // A new layout: glide the laid out places from the old to the new.
     if (scene.glide !== null) {
         const glide = scene.glide;
-        glide.start ??= time;
-        const progress = scene.animate
-            ? easeOutCubic((time - glide.start) / LAYOUT_GLIDE)
-            : 1;
 
         for (let index = 0; index < scene.nodes.length; index++) {
             scene.bx[index] =
@@ -382,6 +476,7 @@ function stepTransitions(scene: Scene, time: number): boolean {
 
         if (progress >= 1) {
             scene.glide = null;
+            scene.linkLayer = null;
         }
 
         scene.positionsVersion += 1;
@@ -393,6 +488,7 @@ function stepTransitions(scene: Scene, time: number): boolean {
 
         if (fastest < 0.05 && scene.dragged === null) {
             scene.springsActive = false;
+            scene.linkLayer = null;
         }
 
         scene.positionsVersion += 1;
@@ -441,10 +537,123 @@ function drawDust(
     }
 }
 
+/** Reuse the dense background during node drift and small camera movements. */
+function drawDenseLinks(
+    context: CanvasRenderingContext2D,
+    scene: Scene,
+    palette: Palette,
+    opacity: number,
+    time: number,
+): Array<[number, number]> {
+    const { camera, width, height, bx, by } = scene;
+    const { ox, oy } = scene.springs;
+    const padding = LINK_LAYER_PADDING;
+    const layerWidth = Math.ceil(width + 2 * padding);
+    const layerHeight = Math.ceil(height + 2 * padding);
+    const showsDetail = camera.k >= DENSE_LINK_DETAIL_ZOOM;
+    let layer = scene.linkLayer;
+    const scale = layer ? camera.k / layer.camera.k : 1;
+    const left = layer
+        ? camera.x - (layer.camera.x + padding) * scale
+        : -padding;
+    const top = layer
+        ? camera.y - (layer.camera.y + padding) * scale
+        : -padding;
+
+    if (
+        layer === null ||
+        layer.palette !== palette ||
+        layer.showsDetail !== showsDetail ||
+        (scene.glide !== null &&
+            time - layer.refreshedAt >= LINK_LAYER_SETTLE_INTERVAL) ||
+        layer.canvas.width !== layerWidth ||
+        layer.canvas.height !== layerHeight ||
+        left > 0 ||
+        top > 0 ||
+        left + layerWidth * scale < width ||
+        top + layerHeight * scale < height ||
+        Math.abs(scale - 1) > LINK_LAYER_ZOOM_TOLERANCE
+    ) {
+        const canvas = layer?.canvas ?? document.createElement('canvas');
+        canvas.width = layerWidth;
+        canvas.height = layerHeight;
+        const background = canvas.getContext('2d');
+        if (background === null) {
+            return [];
+        }
+
+        const minX = (-padding - camera.x) / camera.k;
+        const minY = (-padding - camera.y) / camera.k;
+        const maxX = (width + padding - camera.x) / camera.k;
+        const maxY = (height + padding - camera.y) / camera.k;
+        const candidates = scene.links.filter(
+            ([from, to]) =>
+                isShown(scene, from) &&
+                isShown(scene, to) &&
+                Math.max(bx[from] + ox[from], bx[to] + ox[to]) >= minX &&
+                Math.min(bx[from] + ox[from], bx[to] + ox[to]) <= maxX &&
+                Math.max(by[from] + oy[from], by[to] + oy[to]) >= minY &&
+                Math.min(by[from] + oy[from], by[to] + oy[to]) <= maxY,
+        );
+        const budget = showsDetail
+            ? DENSE_DETAIL_LINK_BUDGET
+            : DENSE_OVERVIEW_LINK_BUDGET;
+        const stride = Math.max(1, Math.ceil(candidates.length / budget));
+        const links = candidates.filter((_, index) => index % stride === 0);
+
+        background.setTransform(
+            camera.k,
+            0,
+            0,
+            camera.k,
+            camera.x + padding,
+            camera.y + padding,
+        );
+        background.beginPath();
+        for (const [from, to] of links) {
+            background.moveTo(bx[from] + ox[from], by[from] + oy[from]);
+            background.lineTo(bx[to] + ox[to], by[to] + oy[to]);
+        }
+
+        background.lineWidth = 0.85 / camera.k;
+        background.strokeStyle = rgba(
+            mixRgb(palette.border, palette.mutedForeground, 0.28),
+            0.85,
+        );
+        background.stroke();
+        layer = {
+            canvas,
+            camera: { ...camera },
+            palette,
+            showsDetail,
+            links,
+            refreshedAt: time,
+        };
+        scene.linkLayer = layer;
+    }
+
+    const bitmapScale = camera.k / layer.camera.k;
+    context.save();
+    context.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0);
+    context.globalAlpha = opacity;
+    context.drawImage(
+        layer.canvas,
+        camera.x - (layer.camera.x + padding) * bitmapScale,
+        camera.y - (layer.camera.y + padding) * bitmapScale,
+        layerWidth * bitmapScale,
+        layerHeight * bitmapScale,
+    );
+    context.restore();
+
+    return layer.links;
+}
+
 function draw(
     context: CanvasRenderingContext2D,
     scene: Scene,
     time: number,
+    shouldDrawAmbient: boolean,
+    isIdle: boolean,
 ): void {
     const palette = scene.palette;
 
@@ -455,16 +664,23 @@ function draw(
     const { camera, nodes, links, px, py, visible, emphasis, scale } = scene;
     const { ox, oy, pinned } = scene.springs;
     const hasDenseGraph = isDenseGraph(nodes.length, links.length);
-    const shouldShowBackgroundLinks =
-        !hasDenseGraph || camera.k >= DENSE_LINK_DETAIL_ZOOM;
     const hasSelection = scene.selected !== null;
     const hasPath = scene.path !== null && scene.path.length > 1;
+    const idleElapsed = time - scene.lastActivity - AMBIENT_IDLE_DELAY;
+    const idleBeam = isIdle
+        ? {
+              cycle: Math.floor(idleElapsed / IDLE_BEAM_INTERVAL),
+              progress: (idleElapsed % IDLE_BEAM_INTERVAL) / IDLE_BEAM_DURATION,
+          }
+        : null;
+    const shouldDrawBeams =
+        shouldDrawAmbient && (idleBeam === null || idleBeam.progress < 1);
 
     context.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0);
     context.clearRect(0, 0, scene.width, scene.height);
 
-    if (scene.animate) {
-        drawDust(context, scene, palette, time);
+    if (scene.animate && !hasDenseGraph) {
+        drawDust(context, scene, palette, scene.ambientTime);
     }
 
     // Positions and scales: the float, the intro unfolding from the centre, springs, the legend fade.
@@ -472,7 +688,11 @@ function draw(
         const floats =
             scene.animate && pinned[index] === 0 && index !== scene.dragged;
         const offset = floats
-            ? floatOffset(index, time, FLOAT_AMPLITUDE)
+            ? floatOffset(
+                  index,
+                  scene.ambientTime,
+                  hasDenseGraph ? FLOAT_AMPLITUDE / 2 : FLOAT_AMPLITUDE,
+              )
             : { dx: 0, dy: 0 };
         let spread = 1;
         let pop = 1;
@@ -542,8 +762,21 @@ function draw(
     const litLinks: Array<[number, number]> = [];
     const previewLinks: Array<[number, number]> = [];
     const tracedLinks: Array<[number, number]> = [];
+    const quietLinks = hasDenseGraph
+        ? drawDenseLinks(
+              context,
+              scene,
+              palette,
+              hasSelection || hasPath ? 0.25 : 1,
+              time,
+          )
+        : [];
+    const ambientLinks = shouldDrawBeams
+        ? quietLinks.filter(([from, to]) => linkInView(from, to))
+        : [];
+    const hasFocus = hasSelection || hasPath || scene.hovered !== null;
 
-    for (const link of links) {
+    for (const link of !hasDenseGraph || hasFocus ? links : []) {
         const [from, to] = link;
         const presence =
             Math.min(visible[from], visible[to]) *
@@ -568,7 +801,7 @@ function draw(
             continue;
         }
 
-        if (!shouldShowBackgroundLinks) {
+        if (hasDenseGraph) {
             continue;
         }
 
@@ -588,9 +821,13 @@ function draw(
     for (const [strength, bucket] of buckets) {
         context.beginPath();
 
-        for (const [from, to] of bucket) {
+        for (const link of bucket) {
+            const [from, to] = link;
             context.moveTo(px[from], py[from]);
             context.lineTo(px[to], py[to]);
+            if (shouldDrawBeams && strength >= 0.9) {
+                ambientLinks.push(link);
+            }
         }
 
         context.strokeStyle = rgba(
@@ -632,8 +869,17 @@ function draw(
         );
     }
 
-    if (scene.animate) {
-        drawBeams(context, scene, palette, litLinks, time);
+    if (shouldDrawBeams) {
+        drawBeams(
+            context,
+            scene,
+            palette,
+            scene.selected === null ? previewLinks : litLinks,
+            ambientLinks,
+            linkInView,
+            scene.ambientTime,
+            idleBeam,
+        );
     }
 
     // The pulse rings out of a freshly selected node.
@@ -707,10 +953,30 @@ function draw(
 
     // Below ~3px on screen the card outline would only blur the dot.
     const outlines = camera.k * 6 >= 3;
+    const useDotSprites = hasDenseGraph && camera.k < DENSE_LINK_DETAIL_ZOOM;
 
     for (const [key, batch] of plain) {
-        const colour = keyColour(palette, Math.floor(key / 100));
+        const colourIndex = Math.floor(key / 100);
         const alpha = (key % 100) / 10;
+        if (useDotSprites) {
+            const sprite = dotSprite(palette, colourIndex);
+            context.globalAlpha = 0.92 * alpha;
+            for (const index of batch) {
+                const radius = nodes[index].radius * scale[index];
+                context.drawImage(
+                    sprite,
+                    px[index] - radius,
+                    py[index] - radius,
+                    radius * 2,
+                    radius * 2,
+                );
+            }
+
+            context.globalAlpha = 1;
+            continue;
+        }
+
+        const colour = keyColour(palette, colourIndex);
         context.beginPath();
 
         for (const index of batch) {
@@ -751,7 +1017,10 @@ function draw(
               ? 0.24
               : isFreshGlow
                 ? // Recent changes breathe in the freshness view.
-                  0.22 + (scene.animate ? 0.1 * Math.sin(time * 2 + index) : 0)
+                  0.22 +
+                  (scene.animate
+                      ? 0.1 * Math.sin(scene.ambientTime * 2 + index)
+                      : 0)
                 : !hasSelection && node.degree >= LABELLED_DEGREE
                   ? 0.13
                   : 0;
@@ -848,10 +1117,15 @@ function drawBeams(
     context: CanvasRenderingContext2D,
     scene: Scene,
     palette: Palette,
-    litLinks: Array<[number, number]>,
+    focusedLinks: Array<[number, number]>,
+    ambientLinks: Array<[number, number]>,
+    linkInView: (from: number, to: number) => boolean,
     time: number,
+    idleBeam: { cycle: number; progress: number } | null,
 ): void {
     const { px, py, camera } = scene;
+    const focus = scene.selected ?? scene.hovered;
+    const beamLimit = idleBeam === null ? MAX_SELECTED_BEAMS : 1;
     const beams: Array<{
         from: number;
         to: number;
@@ -863,38 +1137,52 @@ function drawBeams(
     if (scene.path !== null && scene.path.length > 1) {
         const path = scene.path;
 
-        for (let step = 0; step + 1 < path.length; step++) {
+        for (
+            let step = 0;
+            step + 1 < path.length && beams.length < beamLimit;
+            step++
+        ) {
+            if (!linkInView(path[step], path[step + 1])) {
+                continue;
+            }
+
             beams.push({
                 from: path[step],
                 to: path[step + 1],
-                progress: (((time * 0.7 - step * 0.3) % 1) + 1) % 1,
+                progress:
+                    idleBeam?.progress ??
+                    (((time * 0.7 - step * 0.3) % 1) + 1) % 1,
                 colour: palette.primary,
                 alpha: 1,
             });
         }
-    } else if (scene.selected !== null) {
-        litLinks
+    } else if (focus !== null && focusedLinks.length > 0) {
+        focusedLinks
             .filter(([from, to]) => isShown(scene, from) && isShown(scene, to))
-            .slice(0, MAX_SELECTED_BEAMS)
+            .slice(0, beamLimit)
             .forEach(([from, to], index) => {
-                const outward = from === scene.selected;
+                const outward = from === focus;
                 beams.push({
                     from: outward ? from : to,
                     to: outward ? to : from,
-                    progress: (time * 0.55 + index * 0.37) % 1,
+                    progress:
+                        idleBeam?.progress ?? (time * 0.55 + index * 0.37) % 1,
                     colour: palette.primary,
                     alpha: 0.95,
                 });
             });
-    } else if (scene.links.length > 0) {
+    } else if (ambientLinks.length > 0) {
         const period = 2.8;
+        const beamCount = idleBeam === null ? AMBIENT_BEAMS : 1;
 
-        for (let beam = 0; beam < AMBIENT_BEAMS; beam++) {
-            const clock = time / period + beam / AMBIENT_BEAMS;
-            const cycle = Math.floor(clock);
+        for (let beam = 0; beam < beamCount; beam++) {
+            const clock = time / period + beam / beamCount;
+            const cycle = idleBeam?.cycle ?? Math.floor(clock);
             const link =
-                scene.links[
-                    Math.floor(hash(cycle * 31 + beam * 7) * scene.links.length)
+                ambientLinks[
+                    Math.floor(
+                        hash(cycle * 31 + beam * 7) * ambientLinks.length,
+                    )
                 ];
 
             if (
@@ -909,7 +1197,7 @@ function drawBeams(
             beams.push({
                 from: link[0],
                 to: link[1],
-                progress: clock - cycle,
+                progress: idleBeam?.progress ?? clock - cycle,
                 colour: nodeColour(scene, palette, link[0]),
                 alpha: 0.8,
             });
@@ -1025,6 +1313,12 @@ function drawLabels(
     [...(scene.matches ?? [])].sort(byDegree).slice(0, 60).forEach(add);
 
     const showsAll = camera.k >= ALL_LABELS_ZOOM;
+    const hasDenseGraph = isDenseGraph(nodes.length, scene.links.length);
+    const labelBudget = hasDenseGraph
+        ? showsAll
+            ? DENSE_LABEL_BUDGET
+            : 0
+        : 300;
     const quiet =
         scene.selected === null &&
         scene.matches === null &&
@@ -1032,7 +1326,7 @@ function drawLabels(
     let listed = 0;
 
     for (const index of scene.byDegree) {
-        if (listed >= 300) {
+        if (listed >= labelBudget) {
             break;
         }
 
@@ -1200,7 +1494,12 @@ function drawMinimap(
     context.stroke();
     context.clip();
 
-    for (let index = 0; index < scene.nodes.length; index++) {
+    const isDense = isDenseGraph(scene.nodes.length, scene.links.length);
+    const dotStride = isDense
+        ? Math.max(1, Math.ceil(scene.nodes.length / DENSE_MINIMAP_DOT_BUDGET))
+        : 1;
+    const dotPaths = new Map<string, Path2D>();
+    for (let index = 0; index < scene.nodes.length; index += dotStride) {
         const alpha =
             scene.visible[index] * Math.max(0.25, scene.emphasis[index]);
 
@@ -1208,16 +1507,34 @@ function drawMinimap(
             continue;
         }
 
-        context.beginPath();
-        context.arc(
-            boxX + (scene.bx[index] + scene.springs.ox[index] - worldX) * scale,
-            boxY + (scene.by[index] + scene.springs.oy[index] - worldY) * scale,
-            Math.min(4, Math.max(0.8, scene.nodes[index].radius * scale)),
-            0,
-            Math.PI * 2,
+        const dotX =
+            boxX + (scene.bx[index] + scene.springs.ox[index] - worldX) * scale;
+        const dotY =
+            boxY + (scene.by[index] + scene.springs.oy[index] - worldY) * scale;
+        const radius = Math.min(
+            4,
+            Math.max(0.8, scene.nodes[index].radius * scale),
         );
-        context.fillStyle = rgba(nodeColour(scene, palette, index), alpha);
+        const colour = rgba(nodeColour(scene, palette, index), alpha);
+
+        if (isDense) {
+            const path = dotPaths.get(colour) ?? new Path2D();
+            path.moveTo(dotX + radius, dotY);
+            path.arc(dotX, dotY, radius, 0, Math.PI * 2);
+            dotPaths.set(colour, path);
+
+            continue;
+        }
+
+        context.beginPath();
+        context.arc(dotX, dotY, radius, 0, Math.PI * 2);
+        context.fillStyle = colour;
         context.fill();
+    }
+
+    for (const [colour, path] of dotPaths) {
+        context.fillStyle = colour;
+        context.fill(path);
     }
 
     const { camera } = scene;
@@ -1233,6 +1550,96 @@ function drawMinimap(
     context.strokeStyle = rgba(palette.primary, 0.8);
     context.stroke();
     context.restore();
+}
+
+function toWorld(point: Point, camera: Camera): Point {
+    return {
+        x: (point.x - camera.x) / camera.k,
+        y: (point.y - camera.y) / camera.k,
+    };
+}
+
+function touchSpan(touches: ReadonlyMap<number, Point>) {
+    const [first, second] = touches.values();
+
+    if (first === undefined || second === undefined) {
+        return null;
+    }
+
+    return {
+        centre: {
+            x: (first.x + second.x) / 2,
+            y: (first.y + second.y) / 2,
+        },
+        distance: Math.max(
+            1,
+            Math.hypot(first.x - second.x, first.y - second.y),
+        ),
+    };
+}
+
+/** The hit grid over the laid out places, rebuilt only after they move. */
+function hitGrid(scene: Scene): HitGrid {
+    if (
+        scene.hitGrid !== null &&
+        scene.hitGrid.version === scene.positionsVersion
+    ) {
+        return scene.hitGrid;
+    }
+
+    const cells = new Map<number, number[]>();
+
+    for (let index = 0; index < scene.nodes.length; index++) {
+        const key = hitCellKey(
+            Math.floor((scene.bx[index] + scene.springs.ox[index]) / HIT_CELL),
+            Math.floor((scene.by[index] + scene.springs.oy[index]) / HIT_CELL),
+        );
+        const cell = cells.get(key) ?? [];
+        cell.push(index);
+        cells.set(key, cell);
+    }
+
+    scene.hitGrid = { version: scene.positionsVersion, cells };
+
+    return scene.hitGrid;
+}
+
+function hitTest(scene: Scene, point: Point): number | null {
+    const world = toWorld(point, scene.camera);
+    let best: number | null = null;
+    let bestDistance = Infinity;
+    const { cells } = hitGrid(scene);
+    const column = Math.floor(world.x / HIT_CELL);
+    const row = Math.floor(world.y / HIT_CELL);
+    const candidates: number[] = [];
+
+    // Nodes float a few pixels off their place: the 3×3 cells around the pointer cover it.
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+            candidates.push(
+                ...(cells.get(hitCellKey(column + dx, row + dy)) ?? []),
+            );
+        }
+    }
+
+    for (const index of candidates) {
+        if (!isShown(scene, index)) {
+            continue;
+        }
+
+        const distance = Math.hypot(
+            scene.px[index] - world.x,
+            scene.py[index] - world.y,
+        );
+        const reach = scene.nodes[index].radius + 4 / scene.camera.k;
+
+        if (distance <= reach && distance < bestDistance) {
+            best = index;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
 }
 
 export function BrainGraphCanvas({
@@ -1254,6 +1661,7 @@ export function BrainGraphCanvas({
     isProgressive,
     isStreaming,
     isOverview,
+    hasSettled,
 }: Props) {
     const { t } = useTranslation();
     const areaLabel = useAreaLabel();
@@ -1264,6 +1672,7 @@ export function BrainGraphCanvas({
         nodes: [],
         indexById: new Map(),
         links: [],
+        linkLayer: null,
         nodeArea: [],
         neighbours: null,
         matches: null,
@@ -1289,6 +1698,7 @@ export function BrainGraphCanvas({
         introStart: null,
         pulseStart: null,
         lastTime: null,
+        lastPaint: 0,
         centreX: 0,
         centreY: 0,
         px: new Float32Array(0),
@@ -1302,6 +1712,11 @@ export function BrainGraphCanvas({
         dpr: 1,
         palette: null,
         animate: !prefersReducedMotion(),
+        ambientTime: 0,
+        ambientPausedUntil: 0,
+        lastActivity: 0,
+        isDragging: false,
+        isZooming: false,
         dirty: true,
         fitted: false,
         labelWidths: new Map(),
@@ -1328,46 +1743,52 @@ export function BrainGraphCanvas({
         scene.dirty = true;
     }, []);
 
-    // Data: index the nodes, resolve links, colour by area, order the intro. The same items in a
-    // new layout glide to their new places instead of starting over.
+    // Index each batch before animation so new items can arrive near nodes already on screen.
     useEffect(() => {
         const scene = sceneRef.current;
+        const hasPreviousScene = scene.fitted && scene.nodes.length > 0;
         const isSameItems =
-            scene.fitted &&
-            nodes.length > 0 &&
+            hasPreviousScene &&
             scene.nodes.length === nodes.length &&
             nodes.every((node, index) => scene.nodes[index]?.id === node.id);
+        const shouldKeepCamera =
+            hasPreviousScene && (isProgressive || isSameItems);
 
-        if (isSameItems && !isProgressive) {
-            const toX = Float32Array.from(nodes.map((node) => node.x));
-            const toY = Float32Array.from(nodes.map((node) => node.y));
-            scene.nodes = nodes;
-            scene.springs = createSpringState(nodes.length);
-            scene.springsActive = false;
-            scene.dragged = null;
-            scene.glide = {
-                fromX: Float32Array.from(scene.bx),
-                fromY: Float32Array.from(scene.by),
-                toX,
-                toY,
-                start: null,
-            };
-            scene.introStart = null;
-            scene.positionsVersion += 1;
-            moveCamera(fitCamera(scene, toX, toY));
-            scene.dirty = true;
-
-            return;
-        }
-
-        scene.nodes = nodes;
-        scene.indexById = new Map(nodes.map((node, index) => [node.id, index]));
-        scene.links = edges.flatMap((edge): Array<[number, number]> => {
-            const from = scene.indexById.get(edge.from);
-            const to = scene.indexById.get(edge.to);
+        const indexById = new Map(nodes.map((node, index) => [node.id, index]));
+        const links = edges.flatMap((edge): Array<[number, number]> => {
+            const from = indexById.get(edge.from);
+            const to = indexById.get(edge.to);
 
             return from === undefined || to === undefined ? [] : [[from, to]];
         });
+        const toX = Float32Array.from(nodes, (node) => node.x);
+        const toY = Float32Array.from(nodes, (node) => node.y);
+        const shouldGlide =
+            shouldKeepCamera &&
+            nodes !== scene.nodes &&
+            scene.animate &&
+            (isSameItems || !isDenseGraph(nodes.length, links.length));
+        const glide = shouldGlide
+            ? {
+                  ...graphArrivalOrigins(nodes, links, scene),
+                  toX,
+                  toY,
+                  start: null,
+                  duration:
+                      isProgressive && !isSameItems
+                          ? ARRIVAL_GLIDE
+                          : LAYOUT_GLIDE,
+              }
+            : null;
+        const hoveredId =
+            scene.hovered === null ? undefined : scene.nodes[scene.hovered]?.id;
+
+        scene.nodes = nodes;
+        scene.indexById = indexById;
+        scene.links = links;
+        scene.linkLayer = null;
+        scene.hovered =
+            hoveredId === undefined ? null : (indexById.get(hoveredId) ?? null);
         scene.nodeArea = nodes.map((node) => areaIndex(node.area, areas));
         const now = Date.now();
         scene.signals = Uint8Array.from(
@@ -1379,15 +1800,18 @@ export function BrainGraphCanvas({
             nodes.map((node) => freshness(node.changed_at, now)),
         );
         scene.hiddenNodes = new Uint8Array(nodes.length);
-        scene.bx = Float32Array.from(nodes.map((node) => node.x));
-        scene.by = Float32Array.from(nodes.map((node) => node.y));
+        scene.bx = glide?.fromX.slice() ?? toX;
+        scene.by = glide?.fromY.slice() ?? toY;
         scene.springs = createSpringState(nodes.length);
         scene.springsActive = false;
-        scene.glide = null;
+        scene.dragged = null;
+        scene.glide = glide;
         scene.px = new Float32Array(nodes.length);
         scene.py = new Float32Array(nodes.length);
         scene.scale = new Float32Array(nodes.length).fill(1);
-        scene.visible = new Float32Array(nodes.length).fill(1);
+        scene.visible =
+            glide?.fromVisibility?.slice() ??
+            new Float32Array(nodes.length).fill(1);
         scene.emphasis = new Float32Array(nodes.length).fill(1);
 
         const count = Math.max(1, nodes.length);
@@ -1410,8 +1834,12 @@ export function BrainGraphCanvas({
         scene.positionsVersion += 1;
         scene.introStart = null;
         scene.lastTime = null;
-        scene.fitted = false;
+        scene.fitted = shouldKeepCamera;
         scene.dirty = true;
+
+        if (shouldKeepCamera) {
+            moveCamera(fitCamera(scene, toX, toY));
+        }
     }, [nodes, edges, areas, isProgressive, moveCamera]);
 
     // A new layout clears dropped nodes, so the Reset layout button goes too.
@@ -1462,6 +1890,7 @@ export function BrainGraphCanvas({
         }
 
         scene.colourBy = colourBy;
+        scene.linkLayer = null;
         scene.positionsVersion += 1;
         scene.dirty = true;
     }, [hiddenIds, colourBy, nodes]);
@@ -1471,6 +1900,7 @@ export function BrainGraphCanvas({
         scene.hiddenAreas = new Set(
             hiddenAreas.map((area) => areaIndex(area, areas)),
         );
+        scene.linkLayer = null;
         scene.dirty = true;
     }, [hiddenAreas, areas, nodes]);
 
@@ -1557,20 +1987,21 @@ export function BrainGraphCanvas({
             '(prefers-reduced-motion: reduce)',
         );
         const onMotionChange = (): void => {
-            scene.animate =
-                !isStreaming &&
-                !motionQuery.matches &&
-                !isDenseGraph(nodes.length, edges.length);
+            scene.animate = !motionQuery.matches;
+            if (!scene.animate && scene.target !== null) {
+                scene.camera = scene.target;
+                scene.target = null;
+            }
+
             scene.dirty = true;
         };
         onMotionChange();
         motionQuery.addEventListener('change', onMotionChange);
 
         return () => motionQuery.removeEventListener('change', onMotionChange);
-    }, [nodes.length, edges.length, isStreaming]);
+    }, []);
 
-    // The frame loop: always draws while animating, otherwise only when something changed.
-    // requestAnimationFrame pauses on its own while the tab is hidden.
+    // Keep an inexpensive frame callback when idle so the next input can repaint immediately.
     useEffect(() => {
         const canvas = canvasRef.current;
         const context = canvas?.getContext('2d');
@@ -1597,6 +2028,26 @@ export function BrainGraphCanvas({
                 scene.dirty = true;
             }
 
+            const isMoving = scene.target !== null;
+            if (
+                scene.dirty ||
+                isMoving ||
+                isStreaming ||
+                !hasSettled ||
+                scene.glide !== null ||
+                scene.springsActive ||
+                scene.isDragging
+            ) {
+                scene.lastActivity = time;
+            }
+
+            const isIdle =
+                scene.animate &&
+                time - scene.lastActivity >= AMBIENT_IDLE_DELAY;
+            if (isIdle && time - scene.lastPaint < IDLE_FRAME_INTERVAL) {
+                return;
+            }
+
             if (scene.target !== null) {
                 const { camera, target } = scene;
                 const ease = 0.16;
@@ -1612,23 +2063,50 @@ export function BrainGraphCanvas({
                     scene.camera = { ...target };
                     scene.target = null;
                 }
-
-                scene.dirty = true;
             }
 
-            if (stepTransitions(scene, time)) {
-                scene.dirty = true;
+            if (scene.isZooming) {
+                scene.ambientPausedUntil = time + AMBIENT_RESUME_DELAY;
+                scene.isZooming = scene.target !== null;
             }
 
-            if (scene.animate || scene.dirty) {
-                draw(context, scene, time);
+            const shouldDrawAmbient =
+                scene.animate &&
+                !scene.isDragging &&
+                time >= scene.ambientPausedUntil;
+            if (shouldDrawAmbient && scene.lastTime !== null) {
+                scene.ambientTime += isIdle
+                    ? Math.min(IDLE_FRAME_INTERVAL * 2, time - scene.lastTime) *
+                      IDLE_DRIFT_SPEED
+                    : Math.min(0.1, time - scene.lastTime);
+            }
+
+            const isSettling = !isIdle && stepTransitions(scene, time);
+            if (isIdle) {
+                scene.lastTime = time;
+            } else if (isSettling) {
+                scene.lastActivity = time;
+            }
+
+            const shouldThrottle =
+                isStreaming ||
+                isDenseGraph(scene.nodes.length, scene.links.length);
+            const shouldPaintAnimation =
+                (shouldDrawAmbient || isMoving || isSettling) &&
+                (isIdle ||
+                    !shouldThrottle ||
+                    time - scene.lastPaint >= AMBIENT_FRAME_INTERVAL);
+
+            if (scene.dirty || shouldPaintAnimation) {
+                draw(context, scene, time, shouldDrawAmbient, isIdle);
+                scene.lastPaint = time;
                 scene.dirty = false;
             }
         };
         frame = requestAnimationFrame(loop);
 
         return () => cancelAnimationFrame(frame);
-    }, [isProgressive]);
+    }, [hasSettled, isProgressive, isStreaming]);
 
     // Pointer: drag a node to move it, drag empty space to pan, the minimap moves the view,
     // a click without movement selects (Shift traces a path), wheel zooms around the cursor.
@@ -1640,8 +2118,8 @@ export function BrainGraphCanvas({
         }
 
         const scene = sceneRef.current;
-        type Point = { x: number; y: number };
         type Drag = {
+            pointerId: number;
             mode: 'pan' | 'node' | 'minimap';
             node: number | null;
             x: number;
@@ -1651,6 +2129,8 @@ export function BrainGraphCanvas({
             shift: boolean;
         };
         let drag: Drag | null = null;
+        let lastPointer: Point | null = null;
+        const touches = new Map<number, Point>();
 
         const local = (event: MouseEvent): Point => {
             const rect = canvas.getBoundingClientRect();
@@ -1661,10 +2141,19 @@ export function BrainGraphCanvas({
             };
         };
 
-        const toWorld = (point: Point): Point => ({
-            x: (point.x - scene.camera.x) / scene.camera.k,
-            y: (point.y - scene.camera.y) / scene.camera.k,
-        });
+        const zoomAt = (anchor: Point, point: Point, factor: number): void => {
+            const from = scene.target ?? scene.camera;
+            const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, from.k * factor));
+            const worldX = (anchor.x - from.x) / from.k;
+            const worldY = (anchor.y - from.y) / from.k;
+            scene.camera = {
+                x: point.x - worldX * k,
+                y: point.y - worldY * k,
+                k,
+            };
+            scene.target = null;
+            pauseAmbient(scene);
+        };
 
         const inMinimap = (point: Point): boolean => {
             const map = scene.minimap;
@@ -1697,83 +2186,49 @@ export function BrainGraphCanvas({
             scene.dirty = true;
         };
 
-        /** The hit grid over the laid out places, rebuilt only after they move. */
-        const hitGrid = (): HitGrid => {
-            if (
-                scene.hitGrid !== null &&
-                scene.hitGrid.version === scene.positionsVersion
-            ) {
-                return scene.hitGrid;
-            }
-
-            const cells = new Map<number, number[]>();
-
-            for (let index = 0; index < scene.nodes.length; index++) {
-                const key = hitCellKey(
-                    Math.floor(
-                        (scene.bx[index] + scene.springs.ox[index]) / HIT_CELL,
-                    ),
-                    Math.floor(
-                        (scene.by[index] + scene.springs.oy[index]) / HIT_CELL,
-                    ),
-                );
-                const cell = cells.get(key) ?? [];
-                cell.push(index);
-                cells.set(key, cell);
-            }
-
-            scene.hitGrid = { version: scene.positionsVersion, cells };
-
-            return scene.hitGrid;
-        };
-
-        const hitTest = (point: Point): number | null => {
-            const world = toWorld(point);
-            let best: number | null = null;
-            let bestDistance = Infinity;
-            const { cells } = hitGrid();
-            const column = Math.floor(world.x / HIT_CELL);
-            const row = Math.floor(world.y / HIT_CELL);
-            const candidates: number[] = [];
-
-            // Nodes float a few pixels off their place: the 3×3 cells around the pointer cover it.
-            for (let dx = -1; dx <= 1; dx++) {
-                for (let dy = -1; dy <= 1; dy++) {
-                    candidates.push(
-                        ...(cells.get(hitCellKey(column + dx, row + dy)) ?? []),
-                    );
-                }
-            }
-
-            for (const index of candidates) {
-                if (!isShown(scene, index)) {
-                    continue;
-                }
-
-                const distance = Math.hypot(
-                    scene.px[index] - world.x,
-                    scene.py[index] - world.y,
-                );
-                const reach = scene.nodes[index].radius + 4 / scene.camera.k;
-
-                if (distance <= reach && distance < bestDistance) {
-                    best = index;
-                    bestDistance = distance;
-                }
-            }
-
-            return best;
-        };
-
         const onPointerDown = (event: PointerEvent): void => {
             if (event.button !== 0) {
                 return;
             }
 
+            wakeAmbient(scene);
             const point = local(event);
+
+            // Keep the gesture when the pointer leaves the canvas.
+            try {
+                canvas.setPointerCapture(event.pointerId);
+            } catch {
+                // Synthetic pointers can still work inside the canvas.
+            }
+
+            if (event.pointerType === 'touch') {
+                if (touches.size >= 2) {
+                    return;
+                }
+
+                touches.set(event.pointerId, point);
+                if (touches.size === 2) {
+                    if (scene.dragged !== null) {
+                        scene.dragged = null;
+                        setHasPinned(true);
+                    }
+
+                    drag = null;
+                    scene.isDragging = true;
+                    pauseAmbient(scene);
+
+                    return;
+                }
+            }
+
+            if (drag !== null) {
+                return;
+            }
+
             const onMinimap = inMinimap(point);
-            const node = onMinimap ? null : hitTest(point);
+            const node = onMinimap ? null : hitTest(scene, point);
             drag = {
+                pointerId: event.pointerId,
                 mode: onMinimap ? 'minimap' : node === null ? 'pan' : 'node',
                 node,
                 ...point,
@@ -1784,21 +2239,42 @@ export function BrainGraphCanvas({
             scene.target = null;
 
             if (onMinimap) {
+                scene.isDragging = true;
+                pauseAmbient(scene);
                 lookAtMinimap(point);
-            }
-
-            // Keep the drag when the pointer leaves the canvas; some synthetic pointers cannot be captured.
-            try {
-                canvas.setPointerCapture(event.pointerId);
-            } catch {
-                // The drag still works while the pointer stays over the canvas.
             }
         };
 
         const onPointerMove = (event: PointerEvent): void => {
+            if (
+                lastPointer?.x === event.clientX &&
+                lastPointer.y === event.clientY &&
+                drag === null &&
+                !touches.has(event.pointerId)
+            ) {
+                return;
+            }
+
+            lastPointer = { x: event.clientX, y: event.clientY };
+            wakeAmbient(scene);
             const point = local(event);
 
-            if (drag !== null) {
+            if (touches.has(event.pointerId)) {
+                const before = touchSpan(touches);
+                touches.set(event.pointerId, point);
+                const after = touchSpan(touches);
+                if (before !== null && after !== null) {
+                    zoomAt(
+                        before.centre,
+                        after.centre,
+                        after.distance / before.distance,
+                    );
+
+                    return;
+                }
+            }
+
+            if (drag?.pointerId === event.pointerId) {
                 if (drag.mode === 'minimap') {
                     lookAtMinimap(point);
 
@@ -1813,11 +2289,12 @@ export function BrainGraphCanvas({
                 }
 
                 drag.moved = true;
+                scene.isDragging = true;
                 canvas.style.cursor = 'grabbing';
 
                 if (drag.mode === 'node' && drag.node !== null) {
                     // The node follows the pointer; the springs drag its neighbours along.
-                    const world = toWorld(point);
+                    const world = toWorld(point, scene.camera);
                     const { springs } = scene;
                     scene.dragged = drag.node;
                     springs.pinned[drag.node] = 1;
@@ -1837,6 +2314,10 @@ export function BrainGraphCanvas({
                 return;
             }
 
+            if (drag !== null || event.pointerType === 'touch') {
+                return;
+            }
+
             if (inMinimap(point)) {
                 canvas.style.cursor = 'crosshair';
 
@@ -1848,7 +2329,7 @@ export function BrainGraphCanvas({
                 return;
             }
 
-            const hovered = hitTest(point);
+            const hovered = hitTest(scene, point);
 
             if (hovered !== scene.hovered) {
                 scene.hovered = hovered;
@@ -1859,12 +2340,21 @@ export function BrainGraphCanvas({
         };
 
         const onPointerUp = (event: PointerEvent): void => {
-            if (drag === null) {
+            if (touches.delete(event.pointerId) && touches.size === 1) {
+                scene.isDragging = false;
+                pauseAmbient(scene);
+            }
+
+            if (drag?.pointerId !== event.pointerId) {
                 return;
             }
 
             const finished = drag;
             drag = null;
+            if (scene.isDragging) {
+                scene.isDragging = false;
+                pauseAmbient(scene);
+            }
             canvas.style.cursor = scene.hovered === null ? 'grab' : 'pointer';
 
             if (finished.mode === 'node' && finished.moved) {
@@ -1876,8 +2366,12 @@ export function BrainGraphCanvas({
                 return;
             }
 
-            if (finished.mode !== 'minimap' && !finished.moved) {
-                const hit = hitTest(local(event));
+            if (
+                event.type === 'pointerup' &&
+                finished.mode !== 'minimap' &&
+                !finished.moved
+            ) {
+                const hit = hitTest(scene, local(event));
 
                 if (hit !== null && (finished.shift || event.shiftKey)) {
                     callbacks.current.onTrace(scene.nodes[hit].id);
@@ -1891,6 +2385,7 @@ export function BrainGraphCanvas({
         };
 
         const onPointerLeave = (): void => {
+            lastPointer = null;
             if (scene.hovered !== null) {
                 scene.hovered = null;
                 scene.dirty = true;
@@ -1904,7 +2399,7 @@ export function BrainGraphCanvas({
                 return;
             }
 
-            const hit = hitTest(point);
+            const hit = hitTest(scene, point);
 
             if (hit !== null) {
                 callbacks.current.onOpen(scene.nodes[hit]);
@@ -1914,25 +2409,13 @@ export function BrainGraphCanvas({
         const onWheel = (event: WheelEvent): void => {
             event.preventDefault();
             const point = local(event);
-            const from = scene.target ?? scene.camera;
-            const k = Math.min(
-                MAX_ZOOM,
-                Math.max(MIN_ZOOM, from.k * Math.exp(-event.deltaY * 0.0015)),
-            );
-            const worldX = (point.x - from.x) / from.k;
-            const worldY = (point.y - from.y) / from.k;
-            scene.camera = {
-                x: point.x - worldX * k,
-                y: point.y - worldY * k,
-                k,
-            };
-            scene.target = null;
-            scene.dirty = true;
+            zoomAt(point, point, Math.exp(-event.deltaY * 0.0015));
         };
 
         canvas.addEventListener('pointerdown', onPointerDown);
         canvas.addEventListener('pointermove', onPointerMove);
         canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointercancel', onPointerUp);
         canvas.addEventListener('pointerleave', onPointerLeave);
         canvas.addEventListener('dblclick', onDoubleClick);
         canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -1941,6 +2424,7 @@ export function BrainGraphCanvas({
             canvas.removeEventListener('pointerdown', onPointerDown);
             canvas.removeEventListener('pointermove', onPointerMove);
             canvas.removeEventListener('pointerup', onPointerUp);
+            canvas.removeEventListener('pointercancel', onPointerUp);
             canvas.removeEventListener('pointerleave', onPointerLeave);
             canvas.removeEventListener('dblclick', onDoubleClick);
             canvas.removeEventListener('wheel', onWheel);
@@ -1949,6 +2433,7 @@ export function BrainGraphCanvas({
 
     const zoomBy = (factor: number): void => {
         const scene = sceneRef.current;
+        scene.isZooming = true;
         const from = scene.target ?? scene.camera;
         const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, from.k * factor));
         const centreX = scene.width / 2;
@@ -1960,7 +2445,11 @@ export function BrainGraphCanvas({
         });
     };
 
-    const fit = (): void => moveCamera(fitCamera(sceneRef.current));
+    const fit = (): void => {
+        const scene = sceneRef.current;
+        scene.isZooming = true;
+        moveCamera(fitCamera(scene));
+    };
 
     /** Saves what the canvas shows as a PNG, on the card background (#290). */
     const exportImage = (): void => {
@@ -2084,6 +2573,7 @@ export function BrainGraphCanvas({
 
     const onKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>): void => {
         const scene = sceneRef.current;
+        wakeAmbient(scene);
         const arrows: Record<string, [number, number]> = {
             ArrowLeft: [-1, 0],
             ArrowRight: [1, 0],
@@ -2154,6 +2644,8 @@ export function BrainGraphCanvas({
                         : 'brain.graph.keyboardHint',
                 )}
                 data-node-count={nodes.length}
+                data-layout-settled={hasSettled}
+                onFocus={() => wakeAmbient(sceneRef.current)}
                 onKeyDown={onKeyDown}
                 className="absolute inset-0 size-full cursor-grab touch-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
