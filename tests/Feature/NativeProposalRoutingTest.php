@@ -916,8 +916,15 @@ it('omits proposal SQL and bound Markdown from logs and exception collectors', f
     expect($reported)->toHaveCount(1)
         ->and($reported[0]->getMessage())->toBe($message)
         ->and($reported[0]->getPrevious())->toBeNull()
-        ->and($reported[0]->logContext)->toBe($metadata);
-    Log::shouldHaveReceived('error')->once()->with($message, $metadata);
+        ->and($reported[0]->logContext)->toMatchArray($metadata)
+        // Where the query failed and which request ran it, so an issue stays locatable without SQL.
+        ->and($reported[0]->logContext['reported_class'] ?? null)->toBe($isWrapped ? RuntimeException::class : null)
+        ->and($reported[0]->logContext['origin_file'])->toBe('tests/Feature/NativeProposalRoutingTest.php')
+        ->and($reported[0]->getFile())->toBe(base_path('tests/Feature/NativeProposalRoutingTest.php'))
+        ->and($reported[0]->getLine())->toBe($reported[0]->logContext['origin_line'])
+        ->and($reported[0]->logContext['route'])->toBe('mcp.server')
+        ->and((string) json_encode($reported[0]->logContext))->not->toContain($body)->not->toContain('insert into');
+    Log::shouldHaveReceived('error')->once()->with($message, $reported[0]->logContext);
 })->with(['database error' => [false], 'wrapped database error' => [true]]);
 
 it('replays an identical native create for its original credential and keeps different submissions in conflict', function (): void {

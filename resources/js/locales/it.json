@@ -2522,7 +2522,10 @@
         },
         "dashboard": "Torna alla dashboard",
         "signIn": "Accedi",
-        "requestId": "ID richiesta: {{id}}"
+        "requestId": "ID richiesta: {{id}}",
+        "unexpectedResponse": "Instituta ha inviato una risposta inattesa. Ricarica la pagina per riprovare.",
+        "tryAgain": "Riprova",
+        "build": "Build {{id}}"
     },
     "auth": {
         "setup": {

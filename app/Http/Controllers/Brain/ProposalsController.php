@@ -13,7 +13,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\AgentLessonData;
 use App\Data\ProposeBrainChangeData;
 use App\Data\UpdateProposalStatusData;
-use App\Database\ReviewMySqlConnection;
+use App\Database\ReadRecoveringMySqlConnection;
 use App\Enums\AgentLessonSignalEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalActionEnum;
@@ -179,7 +179,7 @@ final class ProposalsController extends Controller
                 return [$page, false];
             } catch (PDOException $exception) {
                 if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)
-                    && ($exception->errorInfo[1] ?? null) !== ReviewMySqlConnection::LOST_CONNECTION_DURING_QUERY) {
+                    && ($exception->errorInfo[1] ?? null) !== ReadRecoveringMySqlConnection::LOST_CONNECTION_DURING_QUERY) {
                     throw $exception;
                 }
 

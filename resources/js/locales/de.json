@@ -2471,7 +2471,10 @@
         },
         "dashboard": "Zurück zum Dashboard",
         "signIn": "Anmelden",
-        "requestId": "Anfrage-ID: {{id}}"
+        "requestId": "Anfrage-ID: {{id}}",
+        "unexpectedResponse": "Instituta hat eine unerwartete Antwort gesendet. Laden Sie die Seite neu, um es erneut zu versuchen.",
+        "tryAgain": "Erneut versuchen",
+        "build": "Build {{id}}"
     },
     "auth": {
         "setup": {

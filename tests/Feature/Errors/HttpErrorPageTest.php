@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Services\AppBuildService;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia;
@@ -153,3 +155,69 @@ test('shared props of one request never reach the next request in the same proce
     'after an error page' => ['/__test/http-error/403', 403],
     'after a normal page' => ['/dashboard', 200],
 ]);
+
+test('an inertia request that loses the database gets the inertia error page, not a modal', function (int $driverCode): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->get('/__test/inertia-database-unavailable', static function () use ($driverCode): never {
+        $exception = new PDOException('Private database details.');
+        $exception->errorInfo = ['HY000', $driverCode, 'Private database details.'];
+
+        throw new QueryException('mysql', 'select secret from items', [], $exception);
+    });
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get('/__test/inertia-database-unavailable', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) Inertia::getVersion()])
+        ->assertStatus(503)
+        ->assertHeader('X-Inertia', 'true')
+        ->assertHeader('Retry-After', '5')
+        ->assertJsonPath('component', 'errors/error-page')
+        ->assertJsonPath('props.status', 503)
+        ->assertJsonPath('props.homeUrl', route('login'))
+        ->assertJsonPath('props.buildId', app(AppBuildService::class)->current()['id'] ?? null)
+        // The shared props read the database that just failed.
+        ->assertJsonMissingPath('props.auth')
+        ->assertDontSee('Private database details.')
+        ->assertDontSee('select secret');
+})->with(['gone away' => [2006], 'lost connection' => [2013]]);
+
+test('an inertia request whose error page props fail too still gets an inertia page', function (): void {
+    config(['app.debug' => false]);
+    Route::middleware('web')->post('/__test/unhandled', static fn () => throw new LogicException('Private detail.'));
+    Inertia::share('broken', static fn () => throw new LogicException('Second failure.'));
+
+    $this->post('/__test/unhandled', [], ['X-Inertia' => 'true'])
+        ->assertStatus(500)
+        ->assertHeader('X-Inertia', 'true')
+        ->assertJsonPath('component', 'errors/error-page')
+        ->assertJsonPath('props.status', 500)
+        ->assertDontSee('Private detail.')
+        ->assertDontSee('Second failure.');
+});
+
+test('a json request that loses the database gets a json error', function (): void {
+    Route::middleware('web')->get('/__test/json-database-unavailable', static function (): never {
+        $exception = new PDOException('Private database details.');
+        $exception->errorInfo = ['HY000', 2006, 'Private database details.'];
+
+        throw $exception;
+    });
+
+    $this->actingAs(User::factory()->create())
+        ->getJson('/__test/json-database-unavailable')
+        ->assertStatus(503)
+        ->assertHeader('Retry-After', '5')
+        ->assertJsonPath('error', 'request_failed')
+        ->assertDontSee('Private database details.');
+});
+
+test('an expired session goes back with a toast instead of an error page', function (): void {
+    Route::middleware('web')->post('/__test/http-error/{status}', fn (int $status) => abort($status));
+
+    $this->actingAs(User::factory()->create())
+        ->from('/dashboard')
+        ->post('/__test/http-error/419', [], ['X-Inertia' => 'true'])
+        ->assertStatus(303)
+        ->assertRedirect('/dashboard')
+        ->assertSessionHas('inertia.flash_data.toast.type', 'error');
+});

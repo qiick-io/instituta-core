@@ -2471,7 +2471,10 @@
         },
         "dashboard": "Back to dashboard",
         "signIn": "Sign in",
-        "requestId": "Request ID: {{id}}"
+        "requestId": "Request ID: {{id}}",
+        "unexpectedResponse": "Instituta sent an unexpected response. Reload the page to try again.",
+        "tryAgain": "Try again",
+        "build": "Build {{id}}"
     },
     "auth": {
         "setup": {

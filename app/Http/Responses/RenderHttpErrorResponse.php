@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Responses;
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Services\AppBuildService;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -17,10 +18,11 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
- * Web 403 / 404 / 500 / 503 as one Inertia error page (app-ui `error-pages.md`).
+ * Web 403 / 404 / 500 / 503 as one Inertia error page (app-ui `error-pages.md`, excubia-app `ErrorPageResponse`).
  *
- * Guests on a 404 are sent to login so a missing URL does not reveal what exists.
- * JSON / API clients keep Laravel's default payload.
+ * Guests on a 404 are sent to login so a missing URL does not reveal what exists. An expired
+ * session (419) goes back with a toast. JSON / API clients keep Laravel's default payload.
+ * An Inertia request never gets a plain HTML or text error: Inertia would show it in a modal.
  */
 final class RenderHttpErrorResponse
 {
@@ -29,15 +31,23 @@ final class RenderHttpErrorResponse
      */
     private const RENDERABLE_STATUSES = [403, 404, 500, 503];
 
+    private const int SESSION_EXPIRED = 419;
+
     public static function render(HttpExceptionInterface $exception, Request $request): ?Response
     {
         $status = $exception->getStatusCode();
 
-        if (! in_array($status, self::RENDERABLE_STATUSES, true)) {
+        if (self::shouldUseDefaultResponse($request)) {
             return null;
         }
 
-        if (self::shouldUseDefaultResponse($request)) {
+        if ($status === self::SESSION_EXPIRED && $request->hasSession()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your session expired. Try again.')]);
+
+            return redirect()->back(Response::HTTP_SEE_OTHER);
+        }
+
+        if (! in_array($status, self::RENDERABLE_STATUSES, true)) {
             return null;
         }
 
@@ -49,16 +59,63 @@ final class RenderHttpErrorResponse
             return redirect()->guest(route('login'));
         }
 
-        self::shareInertiaProps($request);
+        try {
+            self::shareInertiaProps($request);
 
-        $homeUrl = $request->user() !== null
-            ? route('dashboard')
-            : route('login');
+            return self::page($request, $status, $request->user() !== null ? route('dashboard') : route('login'));
+        } catch (Throwable) {
+            // The shared props read the database, which may be what failed. A full page load keeps
+            // Laravel's page: the root view reads settings and could wait on the same database.
+            return $request->headers->has('X-Inertia') ? self::withoutSharedProps($request, $status) : null;
+        }
+    }
 
-        return Inertia::render('errors/error-page', [
+    /**
+     * Last resort for an Inertia request whose error response is not an Inertia page (an exception's
+     * own HTML, or a renderer above that failed): Inertia would show it in a modal.
+     */
+    public static function forInertia(Response $response, Request $request): Response
+    {
+        $status = $response->getStatusCode();
+        if (! $request->headers->has('X-Inertia') || $response->headers->has('X-Inertia') || self::shouldUseDefaultResponse($request)
+            || ! in_array($status, self::RENDERABLE_STATUSES, true) || ($status === 500 && app()->hasDebugModeEnabled())) {
+            return $response;
+        }
+
+        try {
+            $page = self::withoutSharedProps($request, $status);
+            foreach (['Retry-After', 'Cache-Control'] as $header) {
+                if ($response->headers->has($header)) {
+                    $page->headers->set($header, $response->headers->get($header));
+                }
+            }
+
+            return $page;
+        } catch (Throwable) {
+            return $response;
+        }
+    }
+
+    /** The guest-layout page with no props that read the session user, settings or database. */
+    public static function withoutSharedProps(Request $request, int $status): Response
+    {
+        Inertia::flushShared();
+
+        return self::page($request, $status, route('login'), ['locale' => app()->getLocale(), 'name' => config()->string('app.name')]);
+    }
+
+    /** @param array<string, mixed> $props */
+    private static function page(Request $request, int $status, string $homeUrl, array $props = []): Response
+    {
+        $response = Inertia::render('errors/error-page', [
+            ...$props,
             'status' => $status,
             'homeUrl' => $homeUrl,
+            'buildId' => app(AppBuildService::class)->current()['id'] ?? null,
         ])->toResponse($request)->setStatusCode($status);
+        $response->headers->set('Vary', 'X-Inertia');
+
+        return $response;
     }
 
     /**
